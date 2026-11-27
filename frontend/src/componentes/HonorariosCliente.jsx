@@ -4,8 +4,9 @@ import { useAuth } from '../auth';
 import { mesActual, pesos } from '../formato';
 import { CobroForm, EstadoCobro, ListaCobros, textoRecibo } from './Cobros';
 import Alerta from './Alerta';
+import CuentaCorriente from './CuentaCorriente';
 
-export default function HonorariosCliente({ clienteId, abonoMensual }) {
+export default function HonorariosCliente({ clienteId, clienteNombre, abonoMensual }) {
   const { usuario } = useAuth();
   const [datos, setDatos] = useState({ datos: [], totales: { saldo: 0, pagado: 0, monto: 0 } });
   const [abierto, setAbierto] = useState(null); // { id, modo: 'cobrar' | 'ver' }
@@ -42,6 +43,8 @@ export default function HonorariosCliente({ clienteId, abonoMensual }) {
           {abonoMensual > 0 && <span className="ml-3 text-machine">Abono mensual: {pesos(abonoMensual)}</span>}
         </p>
       </div>
+
+      <CuentaCorriente clienteId={clienteId} clienteNombre={clienteNombre} />
 
       <form onSubmit={agregar} className="mb-4 grid gap-2 sm:grid-cols-[1fr_9rem_9rem_auto]">
         <input className="campo" required placeholder="Concepto (ej. Balance anual)" value={f.concepto} onChange={(e) => setF({ ...f, concepto: e.target.value })} aria-label="Concepto" />

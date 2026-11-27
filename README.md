@@ -227,6 +227,9 @@ cobrado de sus clientes y sueldo del mes) y **datos para completar** (clientes a
 - *Deudores* muestra cuánto debe cada cliente sumando todos los meses. Solo un administrador puede anular un cobro o borrar un honorario.
 - Los importes se guardan con centavos. Colecciones: `honorarios` y `pagos`.
 
+**Cuenta corriente en PDF:** en la ficha del cliente, sección *Honorarios y cobros*, el bloque *Cuenta corriente en PDF* genera un PDF con la marca del estudio, el saldo destacado, el detalle cronológico (debe = honorarios, haber = cobros, saldo acumulado), los totales y, si está cargado en *Avisos*, el texto de cómo pagar. Con "Desde" se limita el período (lo anterior queda resumido en una fila de saldo anterior).
+**Enviar por WhatsApp:** en el celular abre el menú de compartir con el PDF adjunto (se elige WhatsApp y el contacto); en la computadora descarga el PDF y abre WhatsApp Web para adjuntarlo. Requiere acceso a los montos y ver ese cliente.
+
 **Recibo por email:** al registrar un cobro se envía al cliente un recibo (con logo, número correlativo `R-00000001`, fecha, concepto, medio de pago, importe y saldo; aclara que no reemplaza a la factura).
 Es una casilla del formulario de cobro, marcada por defecto. No se envía si el cliente no tiene email o pidió no recibir avisos (casilla "recordatorios" de su ficha), y si el correo falla el cobro igual queda registrado.
 Cada recibo se manda una sola vez; en *Cobros* de cada honorario se puede **reenviar** (por ejemplo si cambió el email). El envío queda en el historial de *Avisos*.

@@ -1892,3 +1892,56 @@ describe('restablecer la contraseña de otra persona', () => {
     await request(app).post('/api/auth/login').send({ email: 'OLVIDO@t.com ', password: 'nueva-clave-2' }).expect(200); // el email no distingue mayúsculas ni espacios
   });
 });
+
+describe('cuenta corriente en PDF', () => {
+  const { cuentaCorriente } = require('../src/servicios/cuentaCorriente');
+  const u = {};
+  let sinDinero;
+
+  beforeAll(async () => {
+    u.c = (await admin.post('/api/clientes').send({ razonSocial: 'Cuenta Corriente Ñandú SA', cuit: cuitDe('3055550002'), estado: 'POTENCIAL' }).expect(201)).body.id;
+    u.otro = (await admin.post('/api/clientes').send({ razonSocial: 'Cuenta Otro', estado: 'POTENCIAL' }).expect(201)).body.id;
+    const hon = async (periodo, monto) => (await admin.post('/api/honorarios').send({ clienteId: u.c, periodo, concepto: 'Honorarios', monto }).expect(201)).body.id;
+    const h1 = await hon('2030-01', 100000);
+    await hon('2030-02', 50000);
+    await admin.post(`/api/honorarios/${h1}/pagos`).send({ monto: 100000, fecha: '2030-01-20', medio: 'TRANSFERENCIA', enviarRecibo: false }).expect(201);
+    await admin.post(`/api/honorarios/${(await admin.get(`/api/honorarios?clienteId=${u.c}`).expect(200)).body.datos.find((h) => h.periodo === '2030-02').id}/pagos`).send({ monto: 20000, fecha: '2030-03-05', medio: 'EFECTIVO', nota: 'Parcial', enviarRecibo: false }).expect(201);
+    const sin = (await admin.post('/api/usuarios').send({ nombre: 'Sin Dinero', email: 'sindinero@t.com', password: 'clave12345', accesoClientes: 'TODOS' }).expect(201)).body;
+    sinDinero = await login('sindinero@t.com');
+    expect(sin.verDinero).toBe(false);
+  });
+
+  it('ordena debe y haber por fecha con saldo acumulado que coincide con lo adeudado', async () => {
+    const cc = await cuentaCorriente(u.c);
+    expect(cc.filas.map((f) => [f.fecha, f.debe, f.haber, f.saldo])).toEqual([
+      ['2030-01-01', 100000, 0, 100000],
+      ['2030-01-20', 0, 100000, 0],
+      ['2030-02-01', 50000, 0, 50000],
+      ['2030-03-05', 0, 20000, 30000],
+    ]);
+    expect(cc.saldo).toBe(30000);
+    expect(cc.totales).toEqual({ debe: 150000, haber: 120000 });
+    expect(cc.filas[3].concepto).toMatch(/efectivo.*Honorarios \(2030-02\).*Parcial/);
+    // coincide con la deuda que muestra Honorarios
+    const deuda = (await admin.get('/api/honorarios/deudores').expect(200)).body.datos.find((d) => d.clienteId === u.c);
+    expect(deuda.saldo).toBe(30000);
+  });
+
+  it('desde una fecha resume lo anterior en una fila de saldo anterior', async () => {
+    const cc = await cuentaCorriente(u.c, { desde: '2030-02-01' });
+    expect(cc.filas[0]).toMatchObject({ concepto: 'Saldo anterior', saldo: 0, anterior: true });
+    expect(cc.filas.slice(1).map((f) => f.fecha)).toEqual(['2030-02-01', '2030-03-05']);
+    expect(cc.saldo).toBe(30000);
+    expect(cc.totales).toEqual({ debe: 50000, haber: 20000 });
+  });
+
+  it('genera el PDF (con tildes en el nombre del archivo) y respeta permisos', async () => {
+    const r = await admin.get(`/api/exportar/cuenta-corriente/${u.c}.pdf`).buffer(true).parse((res, cb) => { const d = []; res.on('data', (x) => d.push(x)); res.on('end', () => cb(null, Buffer.concat(d))); }).expect(200);
+    expect(r.headers['content-type']).toBe('application/pdf');
+    expect(r.headers['content-disposition']).toMatch(/cuenta-corriente-cuenta-corriente-nandu-sa-\d{4}-\d{2}-\d{2}\.pdf/);
+    expect(r.body.subarray(0, 5).toString()).toBe('%PDF-');
+    await admin.get(`/api/exportar/cuenta-corriente/${u.c}.pdf?desde=2030-02-01`).expect(200);
+    await admin.get('/api/exportar/cuenta-corriente/no-existe.pdf').expect(404);
+    await sinDinero.get(`/api/exportar/cuenta-corriente/${u.c}.pdf`).expect(403); // sin acceso al dinero
+  });
+});
