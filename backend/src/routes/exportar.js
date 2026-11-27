@@ -8,7 +8,7 @@ const { hoy } = require('../util');
 const { requiereDinero } = require('../middleware/auth');
 const { periodo: periodoSchema } = require('../validacion');
 const correo = require('../correo/transporte');
-const { leerConfig } = require('../servicios/avisos');
+const pagoDatos = require('../servicios/pago');
 const { cuentaCorriente } = require('../servicios/cuentaCorriente');
 const { aPdf: cuentaPdf } = require('../exportar/cuentaCorriente');
 
@@ -85,8 +85,8 @@ router.get('/cuenta-corriente/:clienteId.pdf', requiereDinero, async (req, res) 
   const cliente = (await clientesVisibles(req.usuario)).find((c) => c.id === req.params.clienteId);
   if (!cliente) return res.status(404).json({ error: 'Cliente no encontrado' });
   const desde = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.desde || '')) ? String(req.query.desde) : null;
-  const [cc, cfg] = await Promise.all([cuentaCorriente(cliente.id, { desde }), leerConfig()]);
-  const pdf = await cuentaPdf({ estudio: correo.estudio(), cliente, emitida: hoy(), desde, textoPago: cfg.textoPago, ...cc });
+  const [cc, pago] = await Promise.all([cuentaCorriente(cliente.id, { desde }), pagoDatos.leer()]);
+  const pdf = await cuentaPdf({ estudio: correo.estudio(), cliente, emitida: hoy(), desde, pago, ...cc });
   const nombre = cliente.razonSocial.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'cliente';
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="cuenta-corriente-${nombre}-${hoy()}.pdf"`);

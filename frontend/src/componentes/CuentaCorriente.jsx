@@ -1,5 +1,47 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { api } from '../api';
+import { useAuth } from '../auth';
 import Alerta from './Alerta';
+
+const CAMPOS = [['titular', 'Titular de la cuenta'], ['banco', 'Banco'], ['cbu', 'CBU (22 dígitos)'], ['alias', 'Alias'], ['cuit', 'CUIT del titular']];
+
+// Datos de pago del estudio: salen al pie del PDF. Los edita un administrador.
+function DatosPago({ alCambiar }) {
+  const { usuario } = useAuth();
+  const [d, setD] = useState(null);
+  const [editando, setEditando] = useState(false);
+  const [f, setF] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => { api('/honorarios/datos-pago').then((x) => { setD(x); alCambiar(x); }).catch(() => {}); }, []);
+  if (!d) return null;
+  const cargado = CAMPOS.some(([k]) => d[k]) || d.nota;
+  async function guardar(e) {
+    e.preventDefault(); setError('');
+    try { const x = await api('/honorarios/datos-pago', { metodo: 'PUT', cuerpo: f }); setD(x); alCambiar(x); setEditando(false); } catch (ex) { setError(Object.values(ex.detalles || {}).flat()[0] || ex.message); }
+  }
+  return (
+    <div className="text-xs">
+      {cargado
+        ? <p className="text-machine">Datos de pago en el PDF: <strong className="text-figure">{[d.alias && `alias ${d.alias}`, d.cbu && `CBU ${d.cbu}`].filter(Boolean).join(' · ') || d.titular || 'cargados'}</strong></p>
+        : <p className="text-figure">El PDF todavía no lleva datos de pago.{usuario.rol !== 'ADMIN' && ' Pedile al administrador que los cargue.'}</p>}
+      {usuario.rol === 'ADMIN' && !editando && <button className="py-1 enlace" onClick={() => { setF({ ...d }); setEditando(true); }}>{cargado ? 'Cambiar los datos de pago' : 'Cargar los datos de pago'}</button>}
+      {editando && (
+        <form onSubmit={guardar} className="mt-2 space-y-3 border border-regla bg-white p-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            {CAMPOS.map(([k, t]) => (
+              <label key={k} className="block"><span className="etiqueta-label">{t}</span>
+                <input className="campo" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} autoComplete="off" inputMode={k === 'cbu' ? 'numeric' : undefined} /></label>
+            ))}
+          </div>
+          <label className="block"><span className="etiqueta-label">Nota (opcional)</span>
+            <textarea rows={2} className="campo" value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Ej. Enviar el comprobante por WhatsApp" /></label>
+          {error && <Alerta tipo="error">{error}</Alerta>}
+          <div className="flex gap-2"><button className="btn-primario btn-sm">Guardar</button><button type="button" className="btn-sec btn-sm" onClick={() => setEditando(false)}>Cancelar</button></div>
+        </form>
+      )}
+    </div>
+  );
+}
 
 // Cuenta corriente del cliente en PDF: descargar o mandar por WhatsApp (en el celular se abre el menú de compartir
 // y se elige WhatsApp y el contacto; en la computadora se descarga el PDF y se abre WhatsApp Web para adjuntarlo).
@@ -66,6 +108,7 @@ export default function CuentaCorriente({ clienteId, clienteNombre }) {
         {listo && <button className="btn-primario btn-sm" onClick={() => compartir(listo).catch(() => {})}>Compartir ahora</button>}
       </div>
       {aviso && <Alerta tipo={aviso.ok ? 'ok' : 'error'}>{aviso.t}</Alerta>}
+      <DatosPago alCambiar={() => {}} />
     </div>
   );
 }

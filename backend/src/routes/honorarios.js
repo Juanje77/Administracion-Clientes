@@ -6,7 +6,8 @@ const { db, aObjeto } = require('../db');
 const { todosLosClientes } = require('../cache');
 const { requiereAdmin } = require('../middleware/auth');
 const { idsVisibles, puedeVerCliente, exigirCliente } = require('../servicios/acceso');
-const { honorarioSchema, honorarioCambiosSchema, pagoSchema } = require('../validacion');
+const pagoDatos = require('../servicios/pago');
+const { honorarioSchema, honorarioCambiosSchema, pagoSchema, datosPagoSchema } = require('../validacion');
 const { hoy, mapaClientes } = require('../util');
 const { honorarios, consultar, deudores, conEstado, redondear } = require('../servicios/honorarios');
 const { enviarRecibo } = require('../servicios/recibos');
@@ -20,6 +21,14 @@ const salida = (h, clientes) => conEstado(h, clientes);
 function errorValidacion(res, error) {
   return res.status(400).json({ error: 'Datos inválidos', detalles: error.flatten().fieldErrors });
 }
+
+// Datos de pago del estudio (a dónde transferirle): se ven en la cuenta corriente en PDF. Solo un administrador los cambia.
+router.get('/datos-pago', async (_req, res) => res.json(await pagoDatos.leer()));
+router.put('/datos-pago', requiereAdmin, async (req, res) => {
+  const r = datosPagoSchema.safeParse(req.body);
+  if (!r.success) return res.status(400).json({ error: 'Datos inválidos', detalles: r.error.flatten().fieldErrors });
+  res.json(await pagoDatos.guardar(r.data));
+});
 
 // ?periodo=AAAA-MM | ?clienteId=... | (nada = todo lo adeudado). Filtros extra: estado, q.
 router.get('/', async (req, res) => {

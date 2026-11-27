@@ -16,6 +16,7 @@ const { deudores: calcularDeudores } = require('./honorarios');
 const { puedeVerDinero } = require('../permisos');
 const correo = require('../correo/transporte');
 const P = require('../correo/plantillas');
+const pagoDatos = require('./pago');
 
 const CONFIG_POR_DEFECTO = {
   equipoActivo: true,
@@ -120,6 +121,7 @@ async function planificar({ hoy: h = hoyReal() } = {}) {
   const aptoPorId = new Map(aptos.map((c) => [c.id, c]));
 
   if (cfg.clientesDeuda && aptos.length) {
+    const textoPagoCompleto = pagoDatos.texto(await pagoDatos.leer());
     const snap = await db.collection('honorarios').where('saldo', '>', 0).limit(2000).get();
     const mesActual = h.slice(0, 7);
     const porCliente = new Map();
@@ -135,7 +137,7 @@ async function planificar({ hoy: h = hoyReal() } = {}) {
       const c = aptoPorId.get(id);
       const items = porCliente.get(id).sort((a, b) => a.periodo.localeCompare(b.periodo));
       const total = Math.round(items.reduce((s, x) => s + x.saldo, 0) * 100) / 100;
-      const m = P.recordatorioDeuda({ cliente: c.razonSocial, estudio, items, total, textoPago: cfg.textoPago });
+      const m = P.recordatorioDeuda({ cliente: c.razonSocial, estudio, items, total, textoPago: textoPagoCompleto || cfg.textoPago });
       mensajes.push({
         tipo: 'cliente-deuda', clave: `deuda_${id}_${h}`, to: c.email, destino: c.razonSocial, subject: m.subject, html: m.html, text: m.text,
         detalle: `deuda ${P.pesos(total)} (${items.length} ${items.length === 1 ? 'período' : 'períodos'})`,

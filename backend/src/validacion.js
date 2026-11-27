@@ -174,6 +174,16 @@ const avisosConfigSchema = z.object({
   textoPago: z.string().trim().max(600).default(''),
 });
 
+// Datos de pago del estudio. El CBU, si se carga, tiene 22 dígitos (se aceptan espacios y guiones).
+const datosPagoSchema = z.object({
+  titular: z.string().trim().max(120).default(''),
+  banco: z.string().trim().max(80).default(''),
+  cbu: z.string().trim().default('').transform((v) => v.replace(/[\s-]/g, '')).refine((v) => v === '' || /^\d{22}$/.test(v), 'El CBU debe tener 22 dígitos'),
+  alias: z.string().trim().max(40).default(''),
+  cuit: z.string().trim().max(20).default(''),
+  nota: z.string().trim().max(400).default(''),
+});
+
 const passwordSchema = z.object({
   actual: z.string().min(1, 'Ingresa tu contraseña actual'),
   nueva: z.string().min(8, 'Mínimo 8 caracteres'),
@@ -182,5 +192,5 @@ const passwordSchema = z.object({
 module.exports = {
   cuitValido, clienteSchema, interaccionSchema, usuarioSchema, usuarioCambiosSchema,
   tareaSchema, tareaCambiosSchema, vencimientoSchema, calendarioSchema, passwordSchema, periodo,
-  honorarioSchema, honorarioCambiosSchema, pagoSchema, pagoSueldoSchema, clavesSchema, CATEGORIAS_DOC, avisosConfigSchema,
+  honorarioSchema, honorarioCambiosSchema, pagoSchema, pagoSueldoSchema, clavesSchema, datosPagoSchema, CATEGORIAS_DOC, avisosConfigSchema,
 };

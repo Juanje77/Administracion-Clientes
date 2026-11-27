@@ -1945,3 +1945,40 @@ describe('cuenta corriente en PDF', () => {
     await sinDinero.get(`/api/exportar/cuenta-corriente/${u.c}.pdf`).expect(403); // sin acceso al dinero
   });
 });
+
+describe('datos de pago del estudio', () => {
+  const pagoDatos = require('../src/servicios/pago');
+  let sinDinero2;
+  beforeAll(async () => { sinDinero2 = await login('sindinero@t.com'); });
+
+  it('un administrador los carga (CBU de 22 dígitos) y quien ve los montos puede leerlos', async () => {
+    await db.collection('config').doc('pago').delete().catch(() => {});
+    expect((await admin.get('/api/honorarios/datos-pago').expect(200)).body).toMatchObject({ cbu: '', alias: '', nota: expect.any(String) });
+    await user.put('/api/honorarios/datos-pago').send({ alias: 'x' }).expect(403); // Ana ve los montos pero no es administradora
+    await admin.put('/api/honorarios/datos-pago').send({ cbu: '123' }).expect(400);
+    const r = (await admin.put('/api/honorarios/datos-pago').send({ titular: ' Estudio Pérez ', banco: 'Banco Pampa', cbu: '0140 0000-0100 0000 0123 45', alias: 'ESTUDIO.PEREZ', cuit: '20-12345678-6', nota: 'Avisar al pagar' }).expect(200)).body;
+    expect(r).toMatchObject({ titular: 'Estudio Pérez', cbu: '0140000001000000012345', alias: 'ESTUDIO.PEREZ' }); // sin espacios
+    expect((await user.get('/api/honorarios/datos-pago').expect(200)).body.alias).toBe('ESTUDIO.PEREZ');
+    await sinDinero2.get('/api/honorarios/datos-pago').expect(403); // sin acceso al dinero
+  });
+
+  it('arma las líneas y el texto, solo con lo cargado', async () => {
+    const d = await pagoDatos.leer();
+    expect(pagoDatos.lineas(d)).toEqual([['Titular', 'Estudio Pérez'], ['Banco', 'Banco Pampa'], ['CBU', '0140000001000000012345'], ['Alias', 'ESTUDIO.PEREZ'], ['CUIT', '20-12345678-6']]);
+    expect(pagoDatos.texto(d)).toBe('Titular: Estudio Pérez\nBanco: Banco Pampa\nCBU: 0140000001000000012345\nAlias: ESTUDIO.PEREZ\nCUIT: 20-12345678-6\nAvisar al pagar');
+    expect(pagoDatos.hayDatos(pagoDatos.VACIO)).toBe(false);
+    expect(pagoDatos.texto({ ...pagoDatos.VACIO, alias: 'SOLO.ALIAS' })).toBe('Alias: SOLO.ALIAS');
+  });
+
+  it('el PDF de cuenta corriente se genera con y sin datos de pago', async () => {
+    const c = (await admin.post('/api/clientes').send({ razonSocial: 'Con Datos de Pago', estado: 'POTENCIAL' }).expect(201)).body.id;
+    await admin.post('/api/honorarios').send({ clienteId: c, periodo: '2030-05', concepto: 'Honorarios', monto: 1000 }).expect(201);
+    const pdf = (res, cb) => { const d = []; res.on('data', (x) => d.push(x)); res.on('end', () => cb(null, Buffer.concat(d))); };
+    const con = await admin.get(`/api/exportar/cuenta-corriente/${c}.pdf`).buffer(true).parse(pdf).expect(200);
+    await admin.put('/api/honorarios/datos-pago').send({}).expect(200); // todo vacío
+    const sin = await admin.get(`/api/exportar/cuenta-corriente/${c}.pdf`).buffer(true).parse(pdf).expect(200);
+    expect(con.body.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(sin.body.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(con.body.length).toBeGreaterThan(sin.body.length); // el que tiene datos de pago trae más contenido
+  });
+});

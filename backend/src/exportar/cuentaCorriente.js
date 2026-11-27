@@ -1,6 +1,7 @@
 // PDF de la cuenta corriente de un cliente, pensado para mandárselo por WhatsApp: legible en el celular, con la marca
 // del estudio, el saldo bien visible y (si está cargado) cómo pagar.
 const fs = require('fs');
+const { lineas: pagoLineas } = require('../servicios/pago');
 const path = require('path');
 const PDFDocument = require('pdfkit');
 
@@ -13,8 +14,8 @@ const LOGO = path.join(__dirname, '../correo/logo-estudio.png');
 const dinero = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2 });
 const fecha = (f) => f.split('-').reverse().join('/');
 
-// { estudio, cliente: { razonSocial, cuit }, emitida: 'AAAA-MM-DD', desde, filas, saldo, totales, textoPago }
-function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, textoPago }) {
+// { estudio, cliente: { razonSocial, cuit }, emitida: 'AAAA-MM-DD', desde, filas, saldo, totales, pago: datos de pago del estudio }
+function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago }) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 40, bufferPages: true, info: { Title: `Cuenta corriente - ${cliente.razonSocial}`, Author: estudio } });
     const partes = [];
@@ -66,10 +67,21 @@ function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, textoPa
     celdas(['', 'TOTALES', dinero.format(totales.debe), dinero.format(totales.haber), dinero.format(saldo)], y, { negrita: true });
     y += 30;
 
-    if (textoPago) {
-      if (y > doc.page.height - 110) { doc.addPage(); y = 50; }
-      doc.fillColor(AZUL).font('Helvetica-Bold').fontSize(10).text('CÓMO PAGAR', 40, y);
-      doc.fillColor('#14202e').font('Helvetica').fontSize(9.5).text(textoPago, 40, doc.y + 4, { width: ancho });
+    // Datos de pago del estudio (si están cargados)
+    const lineasPago = pagoLineas(pago || {});
+    if (lineasPago.length || (pago && pago.nota)) {
+      const altoCaja = 34 + lineasPago.length * 15 + (pago.nota ? 14 + Math.ceil(pago.nota.length / 95) * 12 : 0);
+      if (y > doc.page.height - altoCaja - 50) { doc.addPage(); y = 50; }
+      doc.rect(40, y, ancho, altoCaja).lineWidth(1).strokeColor(LINEA).stroke();
+      doc.rect(40, y, 4, altoCaja).fill(AZUL);
+      doc.fillColor(AZUL).font('Helvetica-Bold').fontSize(10).text('DATOS PARA PAGAR', 56, y + 10, { lineBreak: false });
+      let yy = y + 28;
+      lineasPago.forEach(([etiqueta, valor]) => {
+        doc.fillColor(TENUE).font('Helvetica').fontSize(9).text(etiqueta, 56, yy, { width: 60, lineBreak: false });
+        doc.fillColor('#14202e').font('Helvetica-Bold').fontSize(10).text(valor, 120, yy - 1, { width: ancho - 90, lineBreak: false, ellipsis: true });
+        yy += 15;
+      });
+      if (pago.nota) doc.fillColor('#14202e').font('Helvetica').fontSize(9).text(pago.nota, 56, yy + 2, { width: ancho - 32 });
     }
 
     const paginas = doc.bufferedPageRange();
