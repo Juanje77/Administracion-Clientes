@@ -126,6 +126,19 @@ function recibo({ cliente, estudio, numero, fecha: f, concepto, periodo, monto, 
   return { html, text, subject: `Recibo de pago${numero ? ` ${numeroRecibo(numero)}` : ''} - ${estudio}` };
 }
 
+// Cuenta corriente adjunta (PDF) enviada al cliente.
+function cuentaCorrienteMail({ cliente, estudio, fecha: f, saldo }) {
+  const aPagar = saldo > 0;
+  const html = MARCO('Tu cuenta corriente', `<p style="font-size:14px;margin:0 0 12px">Hola ${esc(cliente)}, te enviamos adjunta tu cuenta corriente actualizada al ${fecha(f)}.</p>
+<p style="font-size:14px;margin:0;color:${TENUE}">${aPagar ? 'Saldo a pagar' : saldo < 0 ? 'Saldo a favor' : 'Estado'}</p>
+<p style="font-family:${TITULOS};font-size:30px;font-weight:600;color:${aPagar ? ROJO : AZUL};margin:2px 0 12px">${saldo === 0 ? 'Sin deuda' : pesos(Math.abs(saldo))}</p>
+<p style="font-size:14px;margin:0">Los datos para realizar el pago figuran en el PDF. Ante cualquier duda, respondé este correo.</p>`, PIE_CLIENTE(estudio));
+  const text = [`Hola ${cliente},`, `te enviamos adjunta tu cuenta corriente actualizada al ${fecha(f)}.`,
+    saldo === 0 ? 'Estado: sin deuda.' : `${aPagar ? 'Saldo a pagar' : 'Saldo a favor'}: ${pesos(Math.abs(saldo))}`,
+    'Los datos para realizar el pago figuran en el PDF. Ante cualquier duda, respondé este correo.', `\n${estudio}`].join('\n');
+  return { html, text, subject: `Tu cuenta corriente - ${estudio}` };
+}
+
 function prueba({ estudio }) {
   return {
     subject: `Prueba de correo - ${estudio}`,
@@ -134,4 +147,4 @@ function prueba({ estudio }) {
   };
 }
 
-module.exports = { LOGO_CID, recibo, numeroRecibo, resumenEquipo, recordatorioDeuda, recordatorioVencimientos, tareaAsignada, prueba, esc, pesos, fecha };
+module.exports = { LOGO_CID, cuentaCorrienteMail, recibo, numeroRecibo, resumenEquipo, recordatorioDeuda, recordatorioVencimientos, tareaAsignada, prueba, esc, pesos, fecha };

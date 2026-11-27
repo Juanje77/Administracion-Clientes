@@ -8,6 +8,9 @@ const { hoy } = require('../util');
 const { requiereDinero } = require('../middleware/auth');
 const { periodo: periodoSchema } = require('../validacion');
 const correo = require('../correo/transporte');
+const { z } = require('zod');
+const { db } = require('../db');
+const P = require('../correo/plantillas');
 const pagoDatos = require('../servicios/pago');
 const { cuentaCorriente } = require('../servicios/cuentaCorriente');
 const { aPdf: cuentaPdf } = require('../exportar/cuentaCorriente');
@@ -81,17 +84,45 @@ router.get('/deudores.:formato', requiereDinero, async (req, res) => {
 });
 
 // Cuenta corriente de un cliente en PDF (para mandársela por WhatsApp). ?desde=AAAA-MM-DD limita los movimientos.
-router.get('/cuenta-corriente/:clienteId.pdf', requiereDinero, async (req, res) => {
+async function armarCuentaCorriente(req, desdeTexto) {
   const cliente = (await clientesVisibles(req.usuario)).find((c) => c.id === req.params.clienteId);
-  if (!cliente) return res.status(404).json({ error: 'Cliente no encontrado' });
-  const desde = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.desde || '')) ? String(req.query.desde) : null;
+  if (!cliente) return null;
+  const desde = /^\d{4}-\d{2}-\d{2}$/.test(String(desdeTexto || '')) ? String(desdeTexto) : null;
   const [cc, pago] = await Promise.all([cuentaCorriente(cliente.id, { desde }), pagoDatos.leer()]);
   const pdf = await cuentaPdf({ estudio: correo.estudio(), cliente, emitida: hoy(), desde, pago, ...cc });
   const nombre = cliente.razonSocial.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'cliente';
+  return { cliente, pdf, saldo: cc.saldo, archivo: `cuenta-corriente-${nombre}-${hoy()}.pdf` };
+}
+
+router.get('/cuenta-corriente/:clienteId.pdf', requiereDinero, async (req, res) => {
+  const cc = await armarCuentaCorriente(req, req.query.desde);
+  if (!cc) return res.status(404).json({ error: 'Cliente no encontrado' });
+  const { pdf, archivo } = cc;
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="cuenta-corriente-${nombre}-${hoy()}.pdf"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${archivo}"`);
   res.setHeader('Cache-Control', 'no-store');
   res.send(pdf);
+});
+
+// Manda la cuenta corriente (PDF adjunto) por email al cliente, o a otra dirección si se indica `para`.
+router.post('/cuenta-corriente/:clienteId/enviar', requiereDinero, async (req, res) => {
+  const para = String(req.body.para || '').trim() || null;
+  if (para && !z.string().email().safeParse(para).success) return res.status(400).json({ error: 'Datos inválidos', detalles: { para: ['El email no es válido'] } });
+  const cc = await armarCuentaCorriente(req, req.body.desde);
+  if (!cc) return res.status(404).json({ error: 'Cliente no encontrado' });
+  const destino = para || cc.cliente.email;
+  if (!destino || !z.string().email().safeParse(destino).success) return res.status(400).json({ error: 'El cliente no tiene un email cargado. Cargalo en su ficha o indicá a qué dirección enviarlo.', sinEmail: true });
+  if (!correo.configurado()) return res.status(503).json({ error: 'El correo no está configurado (faltan SMTP_USER y SMTP_PASS en el servidor).' });
+  const m = P.cuentaCorrienteMail({ cliente: cc.cliente.razonSocial, estudio: correo.estudio(), fecha: hoy(), saldo: cc.saldo });
+  const registro = { tipo: 'cuenta-corriente', to: destino, destino: cc.cliente.razonSocial, asunto: m.subject, fecha: hoy(), enviadoPor: req.usuario.id, creadoEn: new Date() };
+  try {
+    await correo.enviar({ to: destino, subject: m.subject, html: m.html, text: m.text, adjuntos: [{ filename: cc.archivo, content: cc.pdf, contentType: 'application/pdf' }] });
+    await db.collection('envios').add({ ...registro, estado: 'enviado', ok: true, error: null, enviadoEn: new Date() });
+  } catch (e) {
+    await db.collection('envios').add({ ...registro, estado: 'error', ok: false, error: String(e.message).slice(0, 200) }).catch(() => {});
+    return res.status(502).json({ error: 'No se pudo enviar el email. Probá de nuevo en un momento.' });
+  }
+  res.json({ ok: true, a: destino });
 });
 
 module.exports = router;

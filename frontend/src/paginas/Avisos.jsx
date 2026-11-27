@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import Alerta from '../componentes/Alerta';
 
-const TIPOS = { equipo: 'Resumen al equipo', 'cliente-deuda': 'Recordatorio de deuda', 'cliente-vencimientos': 'Recordatorio de vencimientos' };
+const TIPOS = { equipo: 'Resumen al equipo', 'cliente-deuda': 'Recordatorio de deuda', 'cliente-vencimientos': 'Recordatorio de vencimientos', recibo: 'Recibo de pago', 'cuenta-corriente': 'Cuenta corriente' };
 const ESTADO = { enviado: ['Enviado', 'insignia-ok'], error: ['Error', 'insignia-negra'], enviando: ['Enviando', 'insignia-linea'] };
 const fecha = (d) => new Date(d).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
 

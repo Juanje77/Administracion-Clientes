@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from '../api';
+import { api, ErrorApi } from '../api';
 import { useAuth } from '../auth';
 import Alerta from './Alerta';
 
@@ -45,7 +45,7 @@ function DatosPago({ alCambiar }) {
 
 // Cuenta corriente del cliente en PDF: descargar o mandar por WhatsApp (en el celular se abre el menú de compartir
 // y se elige WhatsApp y el contacto; en la computadora se descarga el PDF y se abre WhatsApp Web para adjuntarlo).
-export default function CuentaCorriente({ clienteId, clienteNombre }) {
+export default function CuentaCorriente({ clienteId, clienteNombre, clienteEmail }) {
   const [desde, setDesde] = useState('');
   const [estado, setEstado] = useState(''); // '' | 'trabajando'
   const [aviso, setAviso] = useState(null);
@@ -75,6 +75,21 @@ export default function CuentaCorriente({ clienteId, clienteNombre }) {
     await navigator.share({ files: [file], text: texto, title: file.name });
     setListo(null);
   }
+  async function porEmail() {
+    let para = '';
+    if (!clienteEmail) {
+      para = (prompt(`${clienteNombre} no tiene un email cargado. ¿A qué dirección enviamos la cuenta corriente?`) || '').trim();
+      if (!para) return;
+    } else if (!confirm(`¿Enviar la cuenta corriente en PDF a ${clienteEmail}?`)) return;
+    setAviso(null); setEstado('trabajando');
+    try {
+      const r = await api(`/exportar/cuenta-corriente/${clienteId}/enviar`, { metodo: 'POST', cuerpo: { desde: desde ? `${desde}-01` : undefined, para: para || undefined } });
+      setAviso({ ok: true, t: `Listo: se envió la cuenta corriente a ${r.a}.` });
+    } catch (e) {
+      setAviso({ ok: false, t: Object.values((e instanceof ErrorApi && e.detalles) || {}).flat()[0] || e.message });
+    } finally { setEstado(''); }
+  }
+
   async function whatsapp() {
     setAviso(null); setListo(null); setEstado('trabajando');
     try {
@@ -105,6 +120,7 @@ export default function CuentaCorriente({ clienteId, clienteNombre }) {
         </label>
         <button className="btn-sec btn-sm" onClick={descargar} disabled={estado === 'trabajando'}>Descargar PDF</button>
         <button className="btn-primario btn-sm" onClick={whatsapp} disabled={estado === 'trabajando'}>{estado === 'trabajando' ? 'Preparando…' : 'Enviar por WhatsApp'}</button>
+        <button className="btn-sec btn-sm" onClick={porEmail} disabled={estado === 'trabajando'}>Enviar por email</button>
         {listo && <button className="btn-primario btn-sm" onClick={() => compartir(listo).catch(() => {})}>Compartir ahora</button>}
       </div>
       {aviso && <Alerta tipo={aviso.ok ? 'ok' : 'error'}>{aviso.t}</Alerta>}

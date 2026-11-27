@@ -1982,3 +1982,57 @@ describe('datos de pago del estudio', () => {
     expect(con.body.length).toBeGreaterThan(sin.body.length); // el que tiene datos de pago trae más contenido
   });
 });
+
+describe('cuenta corriente por email', () => {
+  const correo = require('../src/correo/transporte');
+  const enviados = [];
+  let fallar = false;
+  const u = {};
+  let sinDinero3;
+
+  beforeAll(async () => {
+    correo.usarTransporteDePrueba({ sendMail: async (m) => { if (fallar) throw new Error('SMTP caído'); enviados.push(m); } });
+    process.env.SMTP_USER = 'estudio@gmail.test';
+    u.con = (await admin.post('/api/clientes').send({ razonSocial: 'CC Mail & Cía', email: 'cliente@cc.test', estado: 'POTENCIAL' }).expect(201)).body.id;
+    u.sin = (await admin.post('/api/clientes').send({ razonSocial: 'CC Sin Mail', estado: 'POTENCIAL' }).expect(201)).body.id;
+    for (const c of [u.con, u.sin]) await admin.post('/api/honorarios').send({ clienteId: c, periodo: '2030-06', concepto: 'Honorarios', monto: 8000 }).expect(201);
+    sinDinero3 = await login('sindinero@t.com');
+  });
+  afterAll(() => correo.usarTransporteDePrueba(null));
+
+  it('manda el PDF adjunto al email del cliente, con el saldo, y deja constancia', async () => {
+    const r = (await admin.post(`/api/exportar/cuenta-corriente/${u.con}/enviar`).send({}).expect(200)).body;
+    expect(r).toEqual({ ok: true, a: 'cliente@cc.test' });
+    expect(enviados).toHaveLength(1);
+    const m = enviados[0];
+    expect(m.to).toBe('cliente@cc.test');
+    expect(m.subject).toMatch(/^Tu cuenta corriente - /);
+    expect(m.html).toContain('CC Mail &amp; Cía');
+    expect(m.text).toMatch(/Saldo a pagar: .*8\.000,00/);
+    const pdf = m.attachments.find((a) => a.contentType === 'application/pdf');
+    expect(pdf.filename).toMatch(/^cuenta-corriente-cc-mail-cia-\d{4}-\d{2}-\d{2}\.pdf$/);
+    expect(pdf.content.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(m.attachments.some((a) => a.cid === 'logo-estudio')).toBe(true); // y el logo sigue viajando adentro
+    const hist = (await admin.get('/api/avisos/historial').expect(200)).body;
+    expect(hist.some((h) => h.tipo === 'cuenta-corriente' && h.to === 'cliente@cc.test')).toBe(true);
+  });
+
+  it('sin email del cliente pide una dirección; con `para` manda a esa; valida el formato', async () => {
+    const r = await admin.post(`/api/exportar/cuenta-corriente/${u.sin}/enviar`).send({}).expect(400);
+    expect(r.body.sinEmail).toBe(true);
+    const antes = enviados.length;
+    expect((await admin.post(`/api/exportar/cuenta-corriente/${u.sin}/enviar`).send({ para: 'otra@dir.test' }).expect(200)).body.a).toBe('otra@dir.test');
+    expect(enviados).toHaveLength(antes + 1);
+    await admin.post(`/api/exportar/cuenta-corriente/${u.sin}/enviar`).send({ para: 'no-es-mail' }).expect(400);
+    await admin.post('/api/exportar/cuenta-corriente/no-existe/enviar').send({}).expect(404);
+  });
+
+  it('respeta permisos y avisa si el correo falla', async () => {
+    await sinDinero3.post(`/api/exportar/cuenta-corriente/${u.con}/enviar`).send({}).expect(403);
+    fallar = true;
+    const r = await admin.post(`/api/exportar/cuenta-corriente/${u.con}/enviar`).send({});
+    expect(r.status).toBe(502);
+    expect(r.body.error).toMatch(/No se pudo enviar/);
+    fallar = false;
+  });
+});

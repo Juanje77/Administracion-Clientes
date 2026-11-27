@@ -101,7 +101,7 @@ export default function ClienteDetalle() {
         {c.notas && <p className="mt-4 whitespace-pre-wrap border-l-2 border-figure pl-4 text-sm">{c.notas}</p>}
       </section>
 
-      {usuario.verDinero && <HonorariosCliente clienteId={id} clienteNombre={c.razonSocial} abonoMensual={c.abonoMensual} />}
+      {usuario.verDinero && <HonorariosCliente clienteId={id} clienteNombre={c.razonSocial} clienteEmail={c.email} abonoMensual={c.abonoMensual} />}
       <DocumentosCliente clienteId={id} />
       <TareasCliente clienteId={id} clienteNombre={c.razonSocial} />
       <VencimientosCliente clienteId={id} />

@@ -35,7 +35,7 @@ function obtener() {
   return transporte;
 }
 
-async function enviar({ to, subject, html, text, replyTo }) {
+async function enviar({ to, subject, html, text, replyTo, adjuntos = [] }) {
   await obtener().sendMail({
     from: remitente(),
     to,
@@ -43,7 +43,10 @@ async function enviar({ to, subject, html, text, replyTo }) {
     html,
     text,
     replyTo: replyTo || process.env.MAIL_REPLY_TO || undefined,
-    attachments: html && html.includes(`cid:${LOGO_CID}`) ? [{ filename: 'logo.png', content: fs.readFileSync(LOGO), cid: LOGO_CID, contentDisposition: 'inline' }] : undefined,
+    attachments: [
+      ...(html && html.includes(`cid:${LOGO_CID}`) ? [{ filename: 'logo.png', content: fs.readFileSync(LOGO), cid: LOGO_CID, contentDisposition: 'inline' }] : []),
+      ...adjuntos, // [{ filename, content: Buffer, contentType }]
+    ],
   });
 }
 
