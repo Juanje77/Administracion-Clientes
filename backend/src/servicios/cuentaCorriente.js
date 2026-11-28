@@ -20,7 +20,12 @@ async function cuentaCorriente(clientes, { desde = null } = {}) {
     const honorarios = honSnap.docs.map(aObjeto);
     const conceptoDe = new Map(honorarios.map((h) => [h.id, `${h.concepto} (${h.periodo})`]));
     const movs = [
-      ...honorarios.map((h) => ({ cliente: cli.razonSocial, fecha: `${h.periodo}-01`, orden: 0, concepto: `${h.concepto} · ${h.periodo}`, debe: h.monto, haber: 0 })),
+      // A precio de lista, y el descuento en una fila aparte: así el cliente ve cuánto se le descontó y por qué.
+      ...honorarios.map((h) => ({ cliente: cli.razonSocial, fecha: `${h.periodo}-01`, orden: 0, concepto: `${h.concepto} · ${h.periodo}`, debe: h.montoLista ?? h.monto, haber: 0 })),
+      ...honorarios.filter((h) => h.descuento > 0).map((h) => ({
+        cliente: cli.razonSocial, fecha: `${h.periodo}-01`, orden: 0.5, debe: 0, haber: h.descuento,
+        concepto: `Descuento${h.descuentoPorc ? ` ${String(h.descuentoPorc).replace('.', ',')}%` : ''}${h.descuentoMotivo ? ` · ${h.descuentoMotivo}` : ''} · ${h.periodo}`,
+      })),
       ...pagoSnap.docs.map(aObjeto).map((p) => ({
         cliente: cli.razonSocial, fecha: p.fecha, orden: 1, debe: 0, haber: p.monto,
         concepto: `Pago (${MEDIOS[p.medio] || p.medio})${conceptoDe.has(p.honorarioId) ? ` · ${conceptoDe.get(p.honorarioId)}` : ''}${p.nota ? ` · ${p.nota}` : ''}`,

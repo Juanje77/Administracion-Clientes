@@ -7,7 +7,7 @@ import { SelectorCliente } from '../componentes/Tareas';
 
 const VACIO = {
   razonSocial: '', cuit: '', email: '', telefono: '', direccion: '', ciudad: '', notas: '',
-  estado: 'POTENCIAL', pagadorId: '', responsables: [], tipoPersona: '', cierreMes: '', condicionIva: '', regimen: '', etiquetas: '', obligaciones: [], abonoMensual: '', recordatorios: true,
+  estado: 'POTENCIAL', pagadorId: '', responsables: [], tipoPersona: '', cierreMes: '', condicionIva: '', regimen: '', etiquetas: '', obligaciones: [], abonoMensual: '', descuentoPorc: '', descuentoMotivo: '', recordatorios: true,
 };
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const CONDICIONES_IVA = ['Responsable Inscripto', 'Monotributista', 'Exento', 'Consumidor Final', 'No Responsable'];
@@ -134,9 +134,20 @@ export default function ClienteForm() {
           </label>
         </div>
         {usuario.verDinero && (
+          <>
           <Campo etiqueta="Abono mensual (honorarios, en $)" error={err('abonoMensual')}>
             <input type="number" step="0.01" min="0" className="campo" placeholder="Ej. 85000" value={f.abonoMensual} onChange={set('abonoMensual')} />
           </Campo>
+          <Campo etiqueta="Descuento fijo (%, opcional)" error={err('descuentoPorc')}>
+            <input type="number" step="0.5" min="0" max="100" className="campo" placeholder="Ej. 10" value={f.descuentoPorc} onChange={set('descuentoPorc')} />
+            <p className="mt-1 text-xs text-machine">Se aplica a los honorarios mensuales que se generan y el cliente lo ve en su cuenta corriente.</p>
+          </Campo>
+          {f.descuentoPorc !== '' && Number(f.descuentoPorc) > 0 && (
+            <Campo etiqueta="Motivo del descuento (lo ve el cliente)" error={err('descuentoMotivo')}>
+              <input className="campo" maxLength={120} placeholder="Ej. Pago por varios clientes" value={f.descuentoMotivo} onChange={set('descuentoMotivo')} />
+            </Campo>
+          )}
+          </>
         )}
         <Campo etiqueta="Régimen (Ganancias, IIBB, etc.)">
           <input className="campo" value={f.regimen} onChange={set('regimen')} />

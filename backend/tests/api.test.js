@@ -2117,3 +2117,65 @@ describe('un cliente que paga por varios (cuenta corriente conjunta)', () => {
     expect(a.pagador).toBeNull();
   });
 });
+
+describe('descuentos', () => {
+  const { cuentaCorriente } = require('../src/servicios/cuentaCorriente');
+  const u = {};
+  let sinDinero4;
+
+  beforeAll(async () => {
+    let cuitValido3; for (let n = 3055550100; !cuitValido3; n++) cuitValido3 = cuitDe(String(n));
+    const resp = await admin.post('/api/clientes').send({ razonSocial: 'Con Descuento SA', estado: 'ACTIVO', cuit: cuitValido3, condicionIva: 'RI', abonoMensual: 100000, descuentoPorc: 10, descuentoMotivo: 'Paga varios clientes' }); u.c = resp.body.id;
+    u.d = (await admin.post('/api/clientes').send({ razonSocial: 'Sin Descuento SA', estado: 'POTENCIAL' }).expect(201)).body.id;
+    sinDinero4 = await login('sindinero@t.com');
+  });
+
+  it('el descuento fijo del cliente se aplica a los honorarios que se generan y se guarda a precio de lista', async () => {
+    const c = (await admin.get(`/api/clientes/${u.c}`).expect(200)).body;
+    expect(c).toMatchObject({ descuentoPorc: 10, descuentoMotivo: 'Paga varios clientes' });
+    await admin.post('/api/honorarios/generar').send({ periodo: '2032-01' }).expect(201);
+    const h = (await admin.get(`/api/honorarios?clienteId=${u.c}`).expect(200)).body.datos.find((x) => x.periodo === '2032-01');
+    expect(h).toMatchObject({ montoLista: 100000, descuento: 10000, descuentoPorc: 10, monto: 90000, saldo: 90000, descuentoMotivo: 'Paga varios clientes' });
+    // lo que se debe cobrar es el neto: la deuda y los totales usan 90.000
+    expect((await admin.get('/api/honorarios/deudores').expect(200)).body.datos.find((d) => d.clienteId === u.c).saldo).toBe(90000);
+  });
+
+  it('quien no ve los montos no ve ni puede fijar el descuento del cliente', async () => {
+    const vista = (await sinDinero4.get(`/api/clientes/${u.c}`).expect(200)).body;
+    expect(vista).not.toHaveProperty('descuentoPorc');
+    expect(vista).not.toHaveProperty('abonoMensual');
+    await sinDinero4.put(`/api/clientes/${u.c}`).send({ razonSocial: 'Con Descuento SA', estado: 'ACTIVO', cuit: (await admin.get(`/api/clientes/${u.c}`).expect(200)).body.cuit, condicionIva: 'RI', etiquetas: [], descuentoPorc: 50 }).expect(200);
+    expect((await admin.get(`/api/clientes/${u.c}`).expect(200)).body.descuentoPorc).toBe(10);
+  });
+
+  it('en un honorario manual el descuento va en % o en pesos, y se puede cambiar después', async () => {
+    const crear = async (extra, periodo) => (await admin.post('/api/honorarios').send({ clienteId: u.d, periodo, concepto: 'Balance', monto: 50000, ...extra }).expect(201)).body;
+    const porc = await crear({ descuentoPorc: 20, descuentoMotivo: 'Cliente antiguo' }, '2032-02');
+    expect(porc).toMatchObject({ montoLista: 50000, descuento: 10000, descuentoPorc: 20, monto: 40000, saldo: 40000, descuentoMotivo: 'Cliente antiguo' });
+    const pesos = await crear({ descuento: 5000 }, '2032-03');
+    expect(pesos).toMatchObject({ montoLista: 50000, descuento: 5000, descuentoPorc: 10, monto: 45000 });
+    expect(await crear({}, '2032-04')).toMatchObject({ montoLista: 50000, descuento: 0, monto: 50000 });
+    expect(await crear({ descuento: 999999 }, '2032-05')).toMatchObject({ descuento: 50000, monto: 0 }); // nunca más que el precio
+    // cambiar el descuento recalcula lo que se debe y mantiene lo ya cobrado
+    await admin.post(`/api/honorarios/${porc.id}/pagos`).send({ monto: 10000, enviarRecibo: false }).expect(201);
+    const ed = (await admin.patch(`/api/honorarios/${porc.id}`).send({ descuentoPorc: 30 }).expect(200)).body;
+    expect(ed).toMatchObject({ montoLista: 50000, descuento: 15000, monto: 35000, pagado: 10000, saldo: 25000 });
+    await admin.patch(`/api/honorarios/${porc.id}`).send({ descuentoPorc: 100 }).expect(400); // el neto no puede quedar por debajo de lo ya cobrado
+    // si cambia el precio de lista, el % se mantiene
+    expect((await admin.patch(`/api/honorarios/${porc.id}`).send({ montoLista: 60000 }).expect(200)).body).toMatchObject({ montoLista: 60000, descuento: 18000, monto: 42000 });
+    // el descuento sacado
+    expect((await admin.patch(`/api/honorarios/${porc.id}`).send({ descuento: 0 }).expect(200)).body).toMatchObject({ montoLista: 60000, descuento: 0, monto: 60000 });
+  });
+
+  it('el cliente ve el descuento en su cuenta corriente: lista, descuento y saldo coherentes', async () => {
+    const cc = await cuentaCorriente(u.c);
+    const f = cc.filas.filter((x) => x.fecha === '2032-01-01');
+    expect(f.map((x) => [x.concepto, x.debe, x.haber, x.saldo])).toEqual([
+      ['Honorarios mensuales · 2032-01', 100000, 0, 100000],
+      ['Descuento 10% · Paga varios clientes · 2032-01', 0, 10000, 90000],
+    ]);
+    expect(cc.saldo).toBe(90000);
+    // coincide con lo que figura como deuda
+    expect(cc.saldo).toBe((await admin.get('/api/honorarios/deudores').expect(200)).body.datos.find((d) => d.clienteId === u.c).saldo);
+  });
+});

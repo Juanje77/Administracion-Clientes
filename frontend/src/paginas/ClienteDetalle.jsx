@@ -87,6 +87,7 @@ export default function ClienteDetalle() {
           <Dato titulo="Dirección" valor={c.direccion} />
           <Dato titulo="Ciudad" valor={c.ciudad} />
           <Dato titulo="Tipo de persona" valor={c.tipoPersona === 'FISICA' ? 'Física' : c.tipoPersona === 'JURIDICA' ? 'Jurídica' : ''} />
+          {c.descuentoPorc > 0 && usuario.verDinero && <Dato titulo="Descuento fijo" valor={`${String(c.descuentoPorc).replace('.', ',')}%`} />}
           {c.pagador && <Dato titulo="Lo paga" valor={<Link className="enlace" to={`/clientes/${c.pagador.id}`}>{c.pagador.razonSocial}</Link>} />}
           {c.paga?.length > 0 && <Dato titulo="Paga por" valor={c.paga.map((x) => x.razonSocial).join(', ')} />}
           {c.tipoPersona === 'JURIDICA' && <Dato titulo="Cierre de balance" valor={c.cierreMes ? ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][c.cierreMes - 1] : 'Sin cargar'} />}
@@ -103,7 +104,7 @@ export default function ClienteDetalle() {
         {c.notas && <p className="mt-4 whitespace-pre-wrap border-l-2 border-figure pl-4 text-sm">{c.notas}</p>}
       </section>
 
-      {usuario.verDinero && <HonorariosCliente clienteId={id} clienteNombre={c.razonSocial} clienteEmail={c.email} paga={c.paga} abonoMensual={c.abonoMensual} />}
+      {usuario.verDinero && <HonorariosCliente clienteId={id} clienteNombre={c.razonSocial} clienteEmail={c.email} paga={c.paga} abonoMensual={c.abonoMensual} descuentoPorc={c.descuentoPorc} descuentoMotivo={c.descuentoMotivo} />}
       <DocumentosCliente clienteId={id} />
       <TareasCliente clienteId={id} clienteNombre={c.razonSocial} />
       <VencimientosCliente clienteId={id} />

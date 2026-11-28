@@ -40,6 +40,9 @@ const clienteSchema = z
     // Honorario mensual pactado (en pesos). Vacío = sin abono.
     // Recordatorios por email a este cliente (solo se envían si el administrador los activa en Avisos).
     recordatorios: z.boolean().optional(),
+    // Descuento fijo que se le hace a este cliente (en %): se aplica solo a los honorarios que se generan y se le muestra en su cuenta.
+    descuentoPorc: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number().min(0).max(100).nullable()).optional(),
+    descuentoMotivo: opcional(z.string().trim().max(120)),
     // Otro cliente que paga los honorarios de este (ej. una familia o un grupo de empresas). Vacío = paga él mismo.
     pagadorId: z.preprocess((v) => (v === '' ? null : v), z.string().min(1).nullable()).optional(),
     // Personas que pueden ver este cliente (solo lo define un administrador).
@@ -134,11 +137,19 @@ const honorarioSchema = z.object({
   clienteId: z.string().min(1, 'Elige un cliente'),
   periodo,
   concepto: z.string().trim().min(2, 'El concepto es obligatorio').max(200),
-  monto,
+  monto, // precio de lista; si hay descuento, el monto a cobrar queda neto
+  // Descuento: en % o en pesos (se muestra al cliente en su cuenta corriente)
+  descuentoPorc: z.coerce.number().min(0).max(100).optional(),
+  descuento: z.coerce.number().min(0).max(1e9).optional(),
+  descuentoMotivo: opcional(z.string().trim().max(120)),
 });
 const honorarioCambiosSchema = z.object({
   concepto: z.string().trim().min(2).max(200).optional(),
-  monto: monto.optional(),
+  monto: monto.optional(), // monto neto a cobrar (compatibilidad)
+  montoLista: monto.optional(),
+  descuentoPorc: z.coerce.number().min(0).max(100).optional(),
+  descuento: z.coerce.number().min(0).max(1e9).optional(),
+  descuentoMotivo: opcional(z.string().trim().max(120)),
 });
 const MEDIOS_PAGO = ['EFECTIVO', 'TRANSFERENCIA', 'CHEQUE', 'TARJETA', 'OTRO'];
 const pagoSchema = z.object({

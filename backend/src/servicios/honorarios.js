@@ -56,4 +56,15 @@ async function deudores(ids = null) {
   return { total: redondear(lista.reduce((t, d) => t + d.saldo, 0)), datos: lista };
 }
 
-module.exports = { honorarios, consultar, deudores, conEstado, redondear, mesActual };
+// Descuento sobre un honorario. `monto` queda NETO (lo que se debe cobrar: así saldo, facturado, deudores y sueldos siguen
+// funcionando igual) y se guarda además el precio de lista y el descuento, para mostrarlos con transparencia al cliente.
+// Se indica en % (descuentoPorc) o en pesos (descuento); si vienen los dos manda el monto en pesos.
+function conDescuento(lista, { descuento = null, descuentoPorc = null } = {}) {
+  const bruto = redondear(lista);
+  let desc = descuento !== null && descuento !== undefined ? redondear(descuento) : descuentoPorc ? redondear((bruto * descuentoPorc) / 100) : 0;
+  desc = Math.min(Math.max(desc, 0), bruto);
+  const porc = descuentoPorc && (descuento === null || descuento === undefined) ? descuentoPorc : desc && bruto ? redondear((desc / bruto) * 100) : 0;
+  return { montoLista: bruto, descuento: desc, descuentoPorc: desc ? porc : 0, monto: redondear(bruto - desc) };
+}
+
+module.exports = { conDescuento, honorarios, consultar, deudores, conEstado, redondear, mesActual };

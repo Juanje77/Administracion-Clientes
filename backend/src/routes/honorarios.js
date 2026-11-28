@@ -9,7 +9,7 @@ const { idsVisibles, puedeVerCliente, exigirCliente } = require('../servicios/ac
 const pagoDatos = require('../servicios/pago');
 const { honorarioSchema, honorarioCambiosSchema, pagoSchema, datosPagoSchema } = require('../validacion');
 const { hoy, mapaClientes } = require('../util');
-const { honorarios, consultar, deudores, conEstado, redondear } = require('../servicios/honorarios');
+const { conDescuento, honorarios, consultar, deudores, conEstado, redondear } = require('../servicios/honorarios');
 const { enviarRecibo } = require('../servicios/recibos');
 const { sumarFacturado, sumarCobrado, borrarHonorarios } = require('../servicios/resumenes');
 
@@ -51,7 +51,9 @@ router.post('/', async (req, res) => {
   if (!(await db.collection('clientes').doc(r.data.clienteId).get()).exists || !(await puedeVerCliente(req.usuario, r.data.clienteId))) {
     return res.status(400).json({ error: 'Datos inválidos', detalles: { clienteId: ['El cliente no existe'] } });
   }
-  const nuevo = { ...r.data, pagado: 0, saldo: r.data.monto, origen: 'manual', creadoPor: req.usuario.id, creadoEn: new Date() };
+  const { descuentoPorc, descuento, descuentoMotivo, ...resto } = r.data;
+  const d = conDescuento(r.data.monto, { descuento, descuentoPorc });
+  const nuevo = { ...resto, ...d, descuentoMotivo: d.descuento ? descuentoMotivo ?? null : null, pagado: 0, saldo: d.monto, origen: 'manual', creadoPor: req.usuario.id, creadoEn: new Date() };
   const ref = honorarios().doc();
   const lote = db.batch();
   lote.create(ref, nuevo);
@@ -72,10 +74,11 @@ router.post('/generar', async (req, res) => {
   const nuevos = conAbono.filter((_, i) => !existentes[i].exists);
   for (let i = 0; i < nuevos.length; i += 400) {
     const lote = db.batch();
-    sumarFacturado(lote, periodo, redondear(nuevos.slice(i, i + 400).reduce((t, c) => t + redondear(c.abonoMensual), 0)));
-    for (const c of nuevos.slice(i, i + 400)) {
+    const tanda = nuevos.slice(i, i + 400).map((c) => ({ c, d: conDescuento(c.abonoMensual, { descuentoPorc: c.descuentoPorc || 0 }) })); // el descuento fijo del cliente
+    sumarFacturado(lote, periodo, redondear(tanda.reduce((t, x) => t + x.d.monto, 0)));
+    for (const { c, d } of tanda) {
       lote.create(honorarios().doc(`${c.id}_abono_${periodo}`), {
-        clienteId: c.id, periodo, concepto: 'Honorarios mensuales', monto: redondear(c.abonoMensual), pagado: 0, saldo: redondear(c.abonoMensual),
+        clienteId: c.id, periodo, concepto: 'Honorarios mensuales', ...d, descuentoMotivo: d.descuento ? c.descuentoMotivo ?? null : null, pagado: 0, saldo: d.monto,
         origen: 'abono', creadoPor: req.usuario.id, creadoEn: new Date(),
       });
     }
@@ -92,9 +95,24 @@ router.patch('/:id', async (req, res) => {
     const doc = await tx.get(ref);
     if (!doc.exists) return { status: 404, error: 'Honorario no encontrado' };
     const h = doc.data();
-    const monto = r.data.monto ?? h.monto;
+    const { descuentoPorc, descuento, descuentoMotivo, montoLista, ...otros } = r.data;
+    let precios = {};
+    let monto;
+    if (montoLista !== undefined || descuento !== undefined || descuentoPorc !== undefined) {
+      // se cambia el precio de lista y/o el descuento: el monto neto se recalcula
+      const lista = montoLista ?? h.montoLista ?? redondear(h.monto + (h.descuento || 0));
+      const sinCambioDeDescuento = descuento === undefined && descuentoPorc === undefined;
+      const d = sinCambioDeDescuento && h.descuentoPorc ? conDescuento(lista, { descuentoPorc: h.descuentoPorc }) // si el precio de lista cambia, el % se mantiene
+        : conDescuento(lista, { descuento: descuento ?? (sinCambioDeDescuento ? h.descuento || 0 : undefined), descuentoPorc });
+      precios = { ...d, descuentoMotivo: d.descuento ? (descuentoMotivo !== undefined ? descuentoMotivo : h.descuentoMotivo ?? null) : null };
+      monto = d.monto;
+    } else {
+      monto = otros.monto ?? h.monto; // monto neto a cobrar
+      if (otros.monto !== undefined) precios = { montoLista: redondear(monto + (h.descuento || 0)) };
+    }
     if (monto < h.pagado) return { status: 400, error: `El monto no puede ser menor a lo ya cobrado (${h.pagado})` };
-    const cambios = { ...r.data, monto, saldo: redondear(monto - h.pagado) };
+    const { monto: _m, ...sinMonto } = otros;
+    const cambios = { ...sinMonto, ...precios, monto, saldo: redondear(monto - h.pagado) };
     tx.update(ref, cambios);
     sumarFacturado(tx, h.periodo, monto - h.monto);
     return { ok: { id: doc.id, ...h, ...cambios } };
