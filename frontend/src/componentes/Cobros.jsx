@@ -73,18 +73,17 @@ export function CobroForm({ honorario, alGuardar, alCancelar }) {
 // Cambiar el descuento de un honorario (en % o en pesos): el cliente lo ve en su cuenta corriente.
 export function DescuentoForm({ honorario, alGuardar, alCancelar }) {
   const lista = honorario.montoLista ?? honorario.monto + (honorario.descuento || 0);
-  const [tipo, setTipo] = useState(honorario.descuentoPorc && honorario.descuentoTipo !== 'monto' ? 'porc' : 'pesos');
-  const [valor, setValor] = useState(String(tipo === 'porc' ? honorario.descuentoPorc : honorario.descuento || ''));
+  const [valor, setValor] = useState(String(honorario.descuentoPorc || ''));
   const [motivo, setMotivo] = useState(honorario.descuentoMotivo || '');
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
   const n = Number(valor) || 0;
-  const neto = Math.max(0, lista - (tipo === 'porc' ? (lista * n) / 100 : n));
+  const neto = Math.max(0, lista - (lista * n) / 100);
   async function guardar(e) {
     e.preventDefault();
     setError(''); setGuardando(true);
     try {
-      await api(`/honorarios/${honorario.id}`, { metodo: 'PATCH', cuerpo: { ...(tipo === 'porc' ? { descuentoPorc: n } : { descuento: n }), descuentoMotivo: motivo } });
+      await api(`/honorarios/${honorario.id}`, { metodo: 'PATCH', cuerpo: { descuentoPorc: n, descuentoMotivo: motivo } });
       alGuardar();
     } catch (ex) {
       setError(Object.values(ex.detalles || {}).flat()[0] || ex.message);
@@ -94,9 +93,8 @@ export function DescuentoForm({ honorario, alGuardar, alCancelar }) {
   return (
     <form onSubmit={guardar} className="space-y-3 rounded-panel border p-4">
       <p className="text-sm font-medium">Descuento · precio de lista {pesos(lista)} · cobrado hasta ahora {pesos(honorario.pagado)}</p>
-      <div className="grid gap-2 sm:grid-cols-[8rem_8rem_1fr]">
-        <select className="campo" value={tipo} onChange={(e) => setTipo(e.target.value)} aria-label="Tipo de descuento"><option value="porc">En %</option><option value="pesos">En $</option></select>
-        <input className="campo" type="number" step="0.01" min="0" value={valor} onChange={(e) => setValor(e.target.value)} aria-label="Valor del descuento" />
+      <div className="grid gap-2 sm:grid-cols-[8rem_1fr]">
+        <input className="campo" type="number" step="0.5" min="0" max="100" placeholder="Descuento %" value={valor} onChange={(e) => setValor(e.target.value)} aria-label="Descuento en porcentaje" />
         <input className="campo" maxLength={120} placeholder="Motivo (lo ve el cliente)" value={motivo} onChange={(e) => setMotivo(e.target.value)} aria-label="Motivo del descuento" />
       </div>
       <p className="text-xs text-machine">Queda a cobrar: <strong className="text-figure">{pesos(neto)}</strong>. Poné 0 para sacar el descuento.</p>

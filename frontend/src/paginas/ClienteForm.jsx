@@ -30,7 +30,6 @@ export default function ClienteForm() {
   const [errores, setErrores] = useState({});
   const [errorGeneral, setErrorGeneral] = useState('');
   const [catalogo, setCatalogo] = useState([]);
-  const [tipoDesc, setTipoDesc] = useState('porc'); // el descuento fijo es en % o en $
   const [paga, setPaga] = useState([]); // clientes por los que paga este (si los hay, él no puede tener pagador)
   const [pagador, setPagador] = useState(null); // otro cliente que paga los honorarios de este
   const [equipo, setEquipo] = useState([]); // solo administradores: personas con acceso limitado a clientes
@@ -49,7 +48,6 @@ export default function ClienteForm() {
         ...Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v ?? ''])),
         etiquetas: c.etiquetas.map((t) => t.nombre).join(', '),
       });
-      setTipoDesc(c.descuentoMonto > 0 ? 'monto' : 'porc');
       setPagador(c.pagador ? { id: c.pagador.id, nombre: c.pagador.razonSocial } : null);
       setPaga(c.paga || []);
     });
@@ -65,8 +63,7 @@ export default function ClienteForm() {
     const cuerpo = {
       ...f,
       pagadorId: pagador?.id ?? '',
-      descuentoPorc: tipoDesc === 'porc' ? f.descuentoPorc : '', // uno u otro
-      descuentoMonto: tipoDesc === 'monto' ? f.descuentoMonto : '',
+      descuentoMonto: '', // el descuento fijo es solo en %
       etiquetas: f.etiquetas.split(',').map((t) => t.trim()).filter(Boolean),
     };
     try {
@@ -142,16 +139,11 @@ export default function ClienteForm() {
           <Campo etiqueta="Abono mensual (honorarios, en $)" error={err('abonoMensual')}>
             <input type="number" step="0.01" min="0" className="campo" placeholder="Ej. 85000" value={f.abonoMensual} onChange={set('abonoMensual')} />
           </Campo>
-          <Campo etiqueta="Descuento fijo (opcional)" error={err('descuentoPorc') || err('descuentoMonto')}>
-            <div className="flex gap-2">
-              <select className="campo !w-24" value={tipoDesc} onChange={(e) => setTipoDesc(e.target.value)} aria-label="Tipo de descuento"><option value="porc">En %</option><option value="monto">En $</option></select>
-              {tipoDesc === 'porc'
-                ? <input type="number" step="0.5" min="0" max="100" className="campo" placeholder="Ej. 10" value={f.descuentoPorc} onChange={set('descuentoPorc')} />
-                : <input type="number" step="0.01" min="0" className="campo" placeholder="Ej. 8000" value={f.descuentoMonto} onChange={set('descuentoMonto')} />}
-            </div>
+          <Campo etiqueta="Descuento fijo (%, opcional)" error={err('descuentoPorc')}>
+            <input type="number" step="0.5" min="0" max="100" className="campo" placeholder="Ej. 10" value={f.descuentoPorc} onChange={set('descuentoPorc')} />
             <p className="mt-1 text-xs text-machine">Se aplica a los honorarios mensuales que se generan y el cliente lo ve en su cuenta corriente.</p>
           </Campo>
-          {Number(tipoDesc === 'porc' ? f.descuentoPorc : f.descuentoMonto) > 0 && (
+          {Number(f.descuentoPorc) > 0 && (
             <Campo etiqueta="Motivo del descuento (lo ve el cliente)" error={err('descuentoMotivo')}>
               <input className="campo" maxLength={120} placeholder="Ej. Pago por varios clientes" value={f.descuentoMotivo} onChange={set('descuentoMotivo')} />
             </Campo>

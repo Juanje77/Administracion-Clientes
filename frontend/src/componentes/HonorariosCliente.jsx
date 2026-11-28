@@ -10,7 +10,7 @@ export default function HonorariosCliente({ clienteId, clienteNombre, clienteEma
   const { usuario } = useAuth();
   const [datos, setDatos] = useState({ datos: [], totales: { saldo: 0, pagado: 0, monto: 0 } });
   const [abierto, setAbierto] = useState(null); // { id, modo: 'cobrar' | 'ver' }
-  const [f, setF] = useState({ concepto: abonoMensual ? 'Honorarios mensuales' : '', periodo: mesActual(), monto: abonoMensual || '', tipoDesc: descuentoMonto > 0 ? 'monto' : 'porc', descuento: descuentoMonto > 0 ? descuentoMonto : descuentoPorc || '', descuentoMotivo: descuentoMotivo || '' });
+  const [f, setF] = useState({ concepto: abonoMensual ? 'Honorarios mensuales' : '', periodo: mesActual(), monto: abonoMensual || '', descuentoPorc: descuentoPorc || '', descuentoMotivo: descuentoMotivo || '' });
   const [error, setError] = useState('');
 
   const cargar = () => api(`/honorarios?clienteId=${clienteId}`).then(setDatos).catch((e) => setError(e.message));
@@ -20,7 +20,7 @@ export default function HonorariosCliente({ clienteId, clienteNombre, clienteEma
     e.preventDefault();
     setError('');
     try {
-      await api('/honorarios', { metodo: 'POST', cuerpo: { ...f, monto: Number(f.monto), ...(Number(f.descuento) > 0 ? (f.tipoDesc === 'monto' ? { descuento: Number(f.descuento) } : { descuentoPorc: Number(f.descuento) }) : {}), tipoDesc: undefined, clienteId } });
+      await api('/honorarios', { metodo: 'POST', cuerpo: { ...f, monto: Number(f.monto), descuentoPorc: Number(f.descuentoPorc) > 0 ? Number(f.descuentoPorc) : undefined, clienteId } });
       setF({ ...f, concepto: '', monto: '' });
       cargar();
     } catch (ex) {
@@ -47,20 +47,17 @@ export default function HonorariosCliente({ clienteId, clienteNombre, clienteEma
       <CuentaCorriente clienteId={clienteId} clienteNombre={clienteNombre} clienteEmail={clienteEmail} paga={paga} />
 
       <form onSubmit={agregar} className="mb-4 space-y-2">
-        <div className="grid gap-2 sm:grid-cols-[1fr_9rem_9rem_10rem_auto]">
+        <div className="grid gap-2 sm:grid-cols-[1fr_9rem_9rem_7rem_auto]">
           <input className="campo" required placeholder="Concepto (ej. Balance anual)" value={f.concepto} onChange={(e) => setF({ ...f, concepto: e.target.value })} aria-label="Concepto" />
           <input className="campo" required type="month" value={f.periodo} onChange={(e) => setF({ ...f, periodo: e.target.value })} aria-label="Período" />
           <input className="campo" required type="number" step="0.01" min="0.01" placeholder="Precio" value={f.monto} onChange={(e) => setF({ ...f, monto: e.target.value })} aria-label="Precio de lista" />
-          <div className="flex gap-1">
-            <select className="campo !w-16 !px-1" value={f.tipoDesc} onChange={(e) => setF({ ...f, tipoDesc: e.target.value })} aria-label="Tipo de descuento"><option value="porc">%</option><option value="monto">$</option></select>
-            <input className="campo" type="number" step="0.01" min="0" max={f.tipoDesc === 'porc' ? 100 : undefined} placeholder="Descuento" value={f.descuento} onChange={(e) => setF({ ...f, descuento: e.target.value })} aria-label="Descuento" />
-          </div>
+          <input className="campo" type="number" step="0.5" min="0" max="100" placeholder="Desc. %" value={f.descuentoPorc} onChange={(e) => setF({ ...f, descuentoPorc: e.target.value })} aria-label="Descuento en porcentaje" />
           <button className="btn-primario">Agregar</button>
         </div>
-        {Number(f.descuento) > 0 && (
+        {Number(f.descuentoPorc) > 0 && (
           <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-center">
             <input className="campo" maxLength={120} placeholder="Motivo del descuento (lo ve el cliente)" value={f.descuentoMotivo} onChange={(e) => setF({ ...f, descuentoMotivo: e.target.value })} aria-label="Motivo del descuento" />
-            {Number(f.monto) > 0 && <span className="text-xs text-machine">A cobrar: <strong className="text-figure">{pesos(Math.max(0, Number(f.monto) - (f.tipoDesc === 'monto' ? Number(f.descuento) : (Number(f.monto) * Number(f.descuento)) / 100)))}</strong></span>}
+            {Number(f.monto) > 0 && <span className="text-xs text-machine">A cobrar: <strong className="text-figure">{pesos(Number(f.monto) * (1 - Number(f.descuentoPorc) / 100))}</strong></span>}
           </div>
         )}
       </form>
