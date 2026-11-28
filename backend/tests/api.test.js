@@ -1921,7 +1921,7 @@ describe('cuenta corriente en PDF', () => {
     ]);
     expect(cc.saldo).toBe(30000);
     expect(cc.totales).toEqual({ debe: 150000, haber: 120000 });
-    expect(cc.filas[3].concepto).toMatch(/efectivo.*Honorarios \(2030-02\).*Parcial/);
+    expect(cc.filas[3].concepto).toMatch(/Pago \(efectivo\).*Honorarios \(2030-02\).*Parcial/);
     // coincide con la deuda que muestra Honorarios
     const deuda = (await admin.get('/api/honorarios/deudores').expect(200)).body.datos.find((d) => d.clienteId === u.c);
     expect(deuda.saldo).toBe(30000);
@@ -2002,7 +2002,7 @@ describe('cuenta corriente por email', () => {
 
   it('manda el PDF adjunto al email del cliente, con el saldo, y deja constancia', async () => {
     const r = (await admin.post(`/api/exportar/cuenta-corriente/${u.con}/enviar`).send({}).expect(200)).body;
-    expect(r).toEqual({ ok: true, a: 'cliente@cc.test' });
+    expect(r).toEqual({ ok: true, a: 'cliente@cc.test', conjunta: false });
     expect(enviados).toHaveLength(1);
     const m = enviados[0];
     expect(m.to).toBe('cliente@cc.test');
@@ -2034,5 +2034,86 @@ describe('cuenta corriente por email', () => {
     expect(r.status).toBe(502);
     expect(r.body.error).toMatch(/No se pudo enviar/);
     fallar = false;
+  });
+});
+
+describe('un cliente que paga por varios (cuenta corriente conjunta)', () => {
+  const { cuentaCorriente } = require('../src/servicios/cuentaCorriente');
+  const correo = require('../src/correo/transporte');
+  const enviados = [];
+  const u = {};
+  const base = (razonSocial, extra = {}) => ({ razonSocial, estado: 'POTENCIAL', ...extra });
+
+  beforeAll(async () => {
+    correo.usarTransporteDePrueba({ sendMail: async (m) => { enviados.push(m); } });
+    process.env.SMTP_USER = 'estudio@gmail.test';
+    u.pagador = (await admin.post('/api/clientes').send(base('Grupo Pagador', { email: 'grupo@pagador.test' })).expect(201)).body.id;
+    u.a = (await admin.post('/api/clientes').send(base('Socio Alfa', { pagadorId: u.pagador })).expect(201)).body.id;
+    u.b = (await admin.post('/api/clientes').send(base('Socio Beta', { pagadorId: u.pagador })).expect(201)).body.id;
+    const hon = async (clienteId, periodo, monto) => (await admin.post('/api/honorarios').send({ clienteId, periodo, concepto: 'Honorarios', monto }).expect(201)).body.id;
+    const hp = await hon(u.pagador, '2031-01', 1000);
+    const ha = await hon(u.a, '2031-01', 2000);
+    await hon(u.b, '2031-02', 3000);
+    await admin.post(`/api/honorarios/${ha}/pagos`).send({ monto: 500, fecha: '2031-02-10', enviarRecibo: false }).expect(201);
+    await admin.post(`/api/honorarios/${hp}/pagos`).send({ monto: 1000, fecha: '2031-01-15', enviarRecibo: false }).expect(201);
+  });
+  afterAll(() => correo.usarTransporteDePrueba(null));
+
+  it('en la ficha se ve a quién paga cada uno', async () => {
+    const p = (await admin.get(`/api/clientes/${u.pagador}`).expect(200)).body;
+    expect(p.paga.map((x) => x.razonSocial)).toEqual(['Socio Alfa', 'Socio Beta']);
+    expect(p.pagador).toBeNull();
+    const a = (await admin.get(`/api/clientes/${u.a}`).expect(200)).body;
+    expect(a).toMatchObject({ pagadorId: u.pagador, pagador: { id: u.pagador, razonSocial: 'Grupo Pagador' }, paga: [] });
+  });
+
+  it('valida el pagador: existe, no es él mismo y no hay cadenas', async () => {
+    const dato = (extra) => ({ ...base('Socio Alfa'), ...extra });
+    await admin.put(`/api/clientes/${u.a}`).send(dato({ pagadorId: u.a })).expect(400); // a sí mismo
+    await admin.put(`/api/clientes/${u.a}`).send(dato({ pagadorId: 'no-existe' })).expect(400);
+    await admin.put(`/api/clientes/${u.pagador}`).send(base('Grupo Pagador', { pagadorId: u.b })).expect(400); // paga por otros: no puede tener pagador
+    const nuevo = await admin.post('/api/clientes').send(base('Con cadena', { pagadorId: u.a })).expect(400); // su pagador ya tiene pagador
+    expect(nuevo.body.detalles.pagadorId[0]).toMatch(/ya tiene otro cliente que lo paga/);
+    // se puede sacar con vacío
+    const x = (await admin.post('/api/clientes').send(base('Temporal', { pagadorId: u.pagador })).expect(201)).body;
+    expect((await admin.put(`/api/clientes/${x.id}`).send(base('Temporal', { pagadorId: '' })).expect(200)).body.pagadorId ?? null).toBeNull();
+  });
+
+  it('la cuenta conjunta junta los movimientos de todos, con el cliente de cada fila y el saldo por cliente', async () => {
+    const cc = await cuentaCorriente([{ id: u.pagador, razonSocial: 'Grupo Pagador' }, { id: u.a, razonSocial: 'Socio Alfa' }, { id: u.b, razonSocial: 'Socio Beta' }]);
+    expect(cc.filas.map((f) => [f.fecha, f.cliente, f.debe, f.haber, f.saldo])).toEqual([
+      ['2031-01-01', 'Grupo Pagador', 1000, 0, 1000],
+      ['2031-01-01', 'Socio Alfa', 2000, 0, 3000],
+      ['2031-01-15', 'Grupo Pagador', 0, 1000, 2000],
+      ['2031-02-01', 'Socio Beta', 3000, 0, 5000],
+      ['2031-02-10', 'Socio Alfa', 0, 500, 4500],
+    ]);
+    expect(cc.saldo).toBe(4500);
+    expect(cc.porCliente.map((c) => [c.razonSocial, c.saldo])).toEqual([['Grupo Pagador', 0], ['Socio Alfa', 1500], ['Socio Beta', 3000]]);
+  });
+
+  it('el PDF del pagador es conjunto por defecto (individual=1 lo limita a él) y el mail lo aclara', async () => {
+    const pdf = (res, cb) => { const d = []; res.on('data', (x) => d.push(x)); res.on('end', () => cb(null, Buffer.concat(d))); };
+    const conj = await admin.get(`/api/exportar/cuenta-corriente/${u.pagador}.pdf`).buffer(true).parse(pdf).expect(200);
+    expect(conj.headers['content-disposition']).toMatch(/cuenta-corriente-conjunta-grupo-pagador-/);
+    const ind = await admin.get(`/api/exportar/cuenta-corriente/${u.pagador}.pdf?individual=1`).buffer(true).parse(pdf).expect(200);
+    expect(ind.headers['content-disposition']).toMatch(/cuenta-corriente-grupo-pagador-/);
+    expect(conj.body.length).toBeGreaterThan(ind.body.length);
+    // el cliente que no paga por otros genera siempre su cuenta individual
+    expect((await admin.get(`/api/exportar/cuenta-corriente/${u.a}.pdf`).buffer(true).parse(pdf).expect(200)).headers['content-disposition']).not.toMatch(/conjunta/);
+    // por email: va al pagador y dice qué incluye
+    const r = (await admin.post(`/api/exportar/cuenta-corriente/${u.pagador}/enviar`).send({}).expect(200)).body;
+    expect(r).toMatchObject({ a: 'grupo@pagador.test', conjunta: true });
+    const m = enviados[enviados.length - 1];
+    expect(m.text).toContain('Es una cuenta conjunta: incluye Grupo Pagador, Socio Alfa, Socio Beta.');
+    expect(m.text).toMatch(/Saldo a pagar: .*4\.500,00/);
+    expect(m.attachments.find((a) => a.contentType === 'application/pdf').filename).toMatch(/conjunta/);
+  });
+
+  it('al eliminar al pagador, los demás pasan a pagar por sí mismos', async () => {
+    await admin.delete(`/api/clientes/${u.pagador}?definitivo=true`).expect(204);
+    const a = (await admin.get(`/api/clientes/${u.a}`).expect(200)).body;
+    expect(a.pagadorId ?? null).toBeNull();
+    expect(a.pagador).toBeNull();
   });
 });

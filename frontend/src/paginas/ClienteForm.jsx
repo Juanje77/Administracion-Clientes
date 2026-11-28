@@ -3,10 +3,11 @@ import { useNavigate, useParams, Link } from 'react-router-dom';
 import { api, ErrorApi } from '../api';
 import { useAuth } from '../auth';
 import Alerta from '../componentes/Alerta';
+import { SelectorCliente } from '../componentes/Tareas';
 
 const VACIO = {
   razonSocial: '', cuit: '', email: '', telefono: '', direccion: '', ciudad: '', notas: '',
-  estado: 'POTENCIAL', responsables: [], tipoPersona: '', cierreMes: '', condicionIva: '', regimen: '', etiquetas: '', obligaciones: [], abonoMensual: '', recordatorios: true,
+  estado: 'POTENCIAL', pagadorId: '', responsables: [], tipoPersona: '', cierreMes: '', condicionIva: '', regimen: '', etiquetas: '', obligaciones: [], abonoMensual: '', recordatorios: true,
 };
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const CONDICIONES_IVA = ['Responsable Inscripto', 'Monotributista', 'Exento', 'Consumidor Final', 'No Responsable'];
@@ -29,6 +30,8 @@ export default function ClienteForm() {
   const [errores, setErrores] = useState({});
   const [errorGeneral, setErrorGeneral] = useState('');
   const [catalogo, setCatalogo] = useState([]);
+  const [paga, setPaga] = useState([]); // clientes por los que paga este (si los hay, él no puede tener pagador)
+  const [pagador, setPagador] = useState(null); // otro cliente que paga los honorarios de este
   const [equipo, setEquipo] = useState([]); // solo administradores: personas con acceso limitado a clientes
 
   useEffect(() => {
@@ -39,13 +42,15 @@ export default function ClienteForm() {
 
   useEffect(() => {
     if (!id) return;
-    api(`/clientes/${id}`).then((c) =>
+    api(`/clientes/${id}`).then((c) => {
       setF({
         ...VACIO,
         ...Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v ?? ''])),
         etiquetas: c.etiquetas.map((t) => t.nombre).join(', '),
-      })
-    );
+      });
+      setPagador(c.pagador ? { id: c.pagador.id, nombre: c.pagador.razonSocial } : null);
+      setPaga(c.paga || []);
+    });
   }, [id]);
 
   const set = (campo) => (e) => setF({ ...f, [campo]: e.target.value });
@@ -57,6 +62,7 @@ export default function ClienteForm() {
     setErrorGeneral('');
     const cuerpo = {
       ...f,
+      pagadorId: pagador?.id ?? '',
       etiquetas: f.etiquetas.split(',').map((t) => t.trim()).filter(Boolean),
     };
     try {
@@ -139,6 +145,18 @@ export default function ClienteForm() {
           <Campo etiqueta="Etiquetas (separadas por coma)">
             <input className="campo" placeholder="monotributo, sueldos" value={f.etiquetas} onChange={set('etiquetas')} />
           </Campo>
+        </div>
+        <div className="sm:col-span-2">
+          <label className="etiqueta-label">¿Lo paga otro cliente? (opcional)</label>
+          {paga.length > 0 ? (
+            <p className="text-sm text-machine">Este cliente paga por otros ({paga.map((x) => x.razonSocial).join(', ')}), así que no puede tener a su vez otro pagador.</p>
+          ) : (
+            <>
+              <SelectorCliente valor={pagador} onChange={setPagador} excluirId={id} placeholder="Buscar el cliente que paga sus honorarios… (vacío = paga él mismo)" />
+              {err('pagadorId') && <p className="mt-1 text-xs text-figure">{err('pagadorId')}</p>}
+              <p className="mt-1 text-xs text-machine">Ej. una familia o un grupo de empresas: la cuenta corriente del pagador incluye también a este cliente.</p>
+            </>
+          )}
         </div>
         {usuario.rol === 'ADMIN' && equipo.length > 0 && (
           <div className="sm:col-span-2">

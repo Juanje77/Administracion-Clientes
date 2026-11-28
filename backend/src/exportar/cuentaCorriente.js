@@ -14,8 +14,16 @@ const LOGO = path.join(__dirname, '../correo/logo-estudio.png');
 const dinero = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2 });
 const fecha = (f) => f.split('-').reverse().join('/');
 
+// Corta el texto con "…" para que entre en una celda (así nunca se pisa con la fila siguiente)
+function ajustar(doc, texto, ancho) {
+  if (doc.widthOfString(texto) <= ancho) return texto;
+  let t = texto;
+  while (t.length > 1 && doc.widthOfString(`${t}…`) > ancho) t = t.slice(0, -1);
+  return `${t.trimEnd()}…`;
+}
+
 // { estudio, cliente: { razonSocial, cuit }, emitida: 'AAAA-MM-DD', desde, filas, saldo, totales, pago: datos de pago del estudio }
-function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago }) {
+function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago, porCliente = [], conjunta = false }) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 40, bufferPages: true, info: { Title: `Cuenta corriente - ${cliente.razonSocial}`, Author: estudio } });
     const partes = [];
@@ -29,10 +37,11 @@ function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago })
     if (fs.existsSync(LOGO)) doc.image(LOGO, 40, 16, { width: 46, height: 46 });
     doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(16).text(String(estudio).toUpperCase(), 98, 30, { width: ancho - 58, lineBreak: false, ellipsis: true });
 
-    doc.fillColor(AZUL).font('Helvetica-Bold').fontSize(20).text('CUENTA CORRIENTE', 40, 100);
+    doc.fillColor(AZUL).font('Helvetica-Bold').fontSize(20).text(conjunta ? 'CUENTA CORRIENTE CONJUNTA' : 'CUENTA CORRIENTE', 40, 100);
     doc.fillColor('#14202e').font('Helvetica-Bold').fontSize(12).text(cliente.razonSocial, 40, doc.y + 6, { width: ancho });
     doc.font('Helvetica').fontSize(9.5).fillColor(TENUE);
     if (cliente.cuit) doc.text(`CUIT ${cliente.cuit}`, 40, doc.y + 2);
+    if (conjunta) doc.text(`Incluye a: ${porCliente.map((c) => c.razonSocial).join(', ')}`, 40, doc.y + 2, { width: ancho });
     doc.text(`Emitida el ${fecha(emitida)}${desde ? ` · movimientos desde el ${fecha(desde)}` : ''}`, 40, doc.y + 2);
 
     // Saldo destacado
@@ -44,28 +53,43 @@ function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago })
     if (!debe && saldo === 0) doc.fillColor(VERDE).font('Helvetica-Bold').fontSize(11).text('Sin deuda al día de hoy', 0, yCaja + 24, { width: ancho + 28, align: 'right', lineBreak: false });
 
     // Tabla
-    const cols = [{ t: 'Fecha', w: 0.13, a: 'left' }, { t: 'Concepto', w: 0.39, a: 'left' }, { t: 'Debe', w: 0.16, a: 'right' }, { t: 'Haber', w: 0.16, a: 'right' }, { t: 'Saldo', w: 0.16, a: 'right' }];
+    const cols = conjunta
+      ? [{ t: 'Fecha', w: 0.10, a: 'left' }, { t: 'Cliente', w: 0.18, a: 'left' }, { t: 'Concepto', w: 0.31, a: 'left' }, { t: 'Debe', w: 0.13, a: 'right' }, { t: 'Haber', w: 0.13, a: 'right' }, { t: 'Saldo', w: 0.15, a: 'right' }]
+      : [{ t: 'Fecha', w: 0.13, a: 'left' }, { t: 'Concepto', w: 0.39, a: 'left' }, { t: 'Debe', w: 0.16, a: 'right' }, { t: 'Haber', w: 0.16, a: 'right' }, { t: 'Saldo', w: 0.16, a: 'right' }];
     const anchos = cols.map((c) => ancho * c.w);
     const celdas = (vals, y, { negrita = false, fondo = null, color = '#14202e', alto = 18 } = {}) => {
       if (fondo) doc.rect(40, y - 4, ancho, alto + 2).fill(fondo);
       doc.fillColor(color).font(negrita ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5);
       let x = 40;
-      vals.forEach((v, i) => { doc.text(v, x + 4, y, { width: anchos[i] - 8, align: cols[i].a, lineBreak: false, ellipsis: true }); x += anchos[i]; });
+      vals.forEach((v, i) => { doc.text(ajustar(doc, String(v), anchos[i] - 8), x + 4, y, { width: anchos[i] - 8, align: cols[i].a, lineBreak: false }); x += anchos[i]; });
     };
     let y = yCaja + 76;
     const cabecera = () => { celdas(cols.map((c) => c.t.toUpperCase()), y, { negrita: true, color: '#ffffff', fondo: AZUL }); y += 22; };
     cabecera();
     filas.forEach((f, i) => {
       if (y > doc.page.height - 120) { doc.addPage(); y = 50; cabecera(); }
-      celdas([fecha(f.fecha), f.concepto, f.debe ? dinero.format(f.debe) : '', f.haber ? dinero.format(f.haber) : '', dinero.format(f.saldo)], y, { fondo: i % 2 ? '#f4f5f7' : null, negrita: Boolean(f.anterior) });
+      celdas([fecha(f.fecha), ...(conjunta ? [f.cliente || ''] : []), f.concepto, f.debe ? dinero.format(f.debe) : '', f.haber ? dinero.format(f.haber) : '', dinero.format(f.saldo)], y, { fondo: i % 2 ? '#f4f5f7' : null, negrita: Boolean(f.anterior) });
       y += 18;
     });
     if (filas.length === 0) { doc.fillColor(TENUE).font('Helvetica').fontSize(9).text('Todavía no hay movimientos.', 44, y); y += 18; }
     // Totales
     doc.moveTo(40, y).lineTo(40 + ancho, y).strokeColor(AZUL).lineWidth(1).stroke();
     y += 6;
-    celdas(['', 'TOTALES', dinero.format(totales.debe), dinero.format(totales.haber), dinero.format(saldo)], y, { negrita: true });
+    celdas(['', ...(conjunta ? [''] : []), 'TOTALES', dinero.format(totales.debe), dinero.format(totales.haber), dinero.format(saldo)], y, { negrita: true });
     y += 30;
+
+    // Resumen por cliente (cuenta conjunta)
+    if (conjunta) {
+      if (y > doc.page.height - 60 - porCliente.length * 16) { doc.addPage(); y = 50; }
+      doc.fillColor(AZUL).font('Helvetica-Bold').fontSize(10).text('SALDO POR CLIENTE', 40, y);
+      y += 18;
+      porCliente.forEach((c) => {
+        doc.fillColor('#14202e').font('Helvetica').fontSize(9.5).text(c.razonSocial, 44, y, { width: ancho - 160, lineBreak: false, ellipsis: true });
+        doc.fillColor(c.saldo > 0 ? ROJO : c.saldo < 0 ? VERDE : '#14202e').font('Helvetica-Bold').text(dinero.format(c.saldo), 40 + ancho - 150, y, { width: 146, align: 'right', lineBreak: false });
+        y += 16;
+      });
+      y += 14;
+    }
 
     // Datos de pago del estudio (si están cargados)
     const lineasPago = pagoLineas(pago || {});

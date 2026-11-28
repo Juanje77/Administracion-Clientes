@@ -84,18 +84,23 @@ router.get('/deudores.:formato', requiereDinero, async (req, res) => {
 });
 
 // Cuenta corriente de un cliente en PDF (para mandársela por WhatsApp). ?desde=AAAA-MM-DD limita los movimientos.
-async function armarCuentaCorriente(req, desdeTexto) {
-  const cliente = (await clientesVisibles(req.usuario)).find((c) => c.id === req.params.clienteId);
+// Si el cliente paga por otros y no se pidió `individual`, la cuenta es conjunta: incluye a los clientes que paga (los que la persona puede ver).
+async function armarCuentaCorriente(req, desdeTexto, individual = false) {
+  const visibles = await clientesVisibles(req.usuario);
+  const cliente = visibles.find((c) => c.id === req.params.clienteId);
   if (!cliente) return null;
   const desde = /^\d{4}-\d{2}-\d{2}$/.test(String(desdeTexto || '')) ? String(desdeTexto) : null;
-  const [cc, pago] = await Promise.all([cuentaCorriente(cliente.id, { desde }), pagoDatos.leer()]);
-  const pdf = await cuentaPdf({ estudio: correo.estudio(), cliente, emitida: hoy(), desde, pago, ...cc });
+  const pagados = individual ? [] : visibles.filter((c) => c.pagadorId === cliente.id).sort((a, b) => a.razonSocial.localeCompare(b.razonSocial, 'es'));
+  const conjunta = pagados.length > 0;
+  const incluidos = [cliente, ...pagados].map((c) => ({ id: c.id, razonSocial: c.razonSocial }));
+  const [cc, pago] = await Promise.all([cuentaCorriente(conjunta ? incluidos : [incluidos[0]], { desde }), pagoDatos.leer()]);
+  const pdf = await cuentaPdf({ estudio: correo.estudio(), cliente, emitida: hoy(), desde, pago, conjunta, ...cc });
   const nombre = cliente.razonSocial.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'cliente';
-  return { cliente, pdf, saldo: cc.saldo, archivo: `cuenta-corriente-${nombre}-${hoy()}.pdf` };
+  return { cliente, pdf, saldo: cc.saldo, conjunta, incluidos, archivo: `cuenta-corriente${conjunta ? '-conjunta' : ''}-${nombre}-${hoy()}.pdf` };
 }
 
 router.get('/cuenta-corriente/:clienteId.pdf', requiereDinero, async (req, res) => {
-  const cc = await armarCuentaCorriente(req, req.query.desde);
+  const cc = await armarCuentaCorriente(req, req.query.desde, req.query.individual === '1');
   if (!cc) return res.status(404).json({ error: 'Cliente no encontrado' });
   const { pdf, archivo } = cc;
   res.setHeader('Content-Type', 'application/pdf');
@@ -108,12 +113,12 @@ router.get('/cuenta-corriente/:clienteId.pdf', requiereDinero, async (req, res) 
 router.post('/cuenta-corriente/:clienteId/enviar', requiereDinero, async (req, res) => {
   const para = String(req.body.para || '').trim() || null;
   if (para && !z.string().email().safeParse(para).success) return res.status(400).json({ error: 'Datos inválidos', detalles: { para: ['El email no es válido'] } });
-  const cc = await armarCuentaCorriente(req, req.body.desde);
+  const cc = await armarCuentaCorriente(req, req.body.desde, req.body.individual === true);
   if (!cc) return res.status(404).json({ error: 'Cliente no encontrado' });
   const destino = para || cc.cliente.email;
   if (!destino || !z.string().email().safeParse(destino).success) return res.status(400).json({ error: 'El cliente no tiene un email cargado. Cargalo en su ficha o indicá a qué dirección enviarlo.', sinEmail: true });
   if (!correo.configurado()) return res.status(503).json({ error: 'El correo no está configurado (faltan SMTP_USER y SMTP_PASS en el servidor).' });
-  const m = P.cuentaCorrienteMail({ cliente: cc.cliente.razonSocial, estudio: correo.estudio(), fecha: hoy(), saldo: cc.saldo });
+  const m = P.cuentaCorrienteMail({ cliente: cc.cliente.razonSocial, estudio: correo.estudio(), fecha: hoy(), saldo: cc.saldo, incluye: cc.conjunta ? cc.incluidos.map((c) => c.razonSocial) : null });
   const registro = { tipo: 'cuenta-corriente', to: destino, destino: cc.cliente.razonSocial, asunto: m.subject, fecha: hoy(), enviadoPor: req.usuario.id, creadoEn: new Date() };
   try {
     await correo.enviar({ to: destino, subject: m.subject, html: m.html, text: m.text, adjuntos: [{ filename: cc.archivo, content: cc.pdf, contentType: 'application/pdf' }] });
@@ -122,7 +127,7 @@ router.post('/cuenta-corriente/:clienteId/enviar', requiereDinero, async (req, r
     await db.collection('envios').add({ ...registro, estado: 'error', ok: false, error: String(e.message).slice(0, 200) }).catch(() => {});
     return res.status(502).json({ error: 'No se pudo enviar el email. Probá de nuevo en un momento.' });
   }
-  res.json({ ok: true, a: destino });
+  res.json({ ok: true, a: destino, conjunta: cc.conjunta });
 });
 
 module.exports = router;

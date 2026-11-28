@@ -45,15 +45,16 @@ function DatosPago({ alCambiar }) {
 
 // Cuenta corriente del cliente en PDF: descargar o mandar por WhatsApp (en el celular se abre el menú de compartir
 // y se elige WhatsApp y el contacto; en la computadora se descarga el PDF y se abre WhatsApp Web para adjuntarlo).
-export default function CuentaCorriente({ clienteId, clienteNombre, clienteEmail }) {
+export default function CuentaCorriente({ clienteId, clienteNombre, clienteEmail, paga = [] }) {
+  const [conjunta, setConjunta] = useState(true); // si paga por otros, incluirlos
   const [desde, setDesde] = useState('');
   const [estado, setEstado] = useState(''); // '' | 'trabajando'
   const [aviso, setAviso] = useState(null);
   const [listo, setListo] = useState(null); // archivo ya generado, para compartir con un toque más
 
   async function generar() {
-    const q = desde ? `?desde=${desde}-01` : '';
-    const r = await fetch(`/api/exportar/cuenta-corriente/${clienteId}.pdf${q}`, { credentials: 'same-origin' });
+    const q = [desde && `desde=${desde}-01`, paga.length > 0 && !conjunta && 'individual=1'].filter(Boolean).join('&');
+    const r = await fetch(`/api/exportar/cuenta-corriente/${clienteId}.pdf${q ? `?${q}` : ''}`, { credentials: 'same-origin' });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `No se pudo generar el PDF (código ${r.status})`);
     const nombre = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '')?.[1] || 'cuenta-corriente.pdf';
     return new File([await r.blob()], nombre, { type: 'application/pdf' });
@@ -83,7 +84,7 @@ export default function CuentaCorriente({ clienteId, clienteNombre, clienteEmail
     } else if (!confirm(`¿Enviar la cuenta corriente en PDF a ${clienteEmail}?`)) return;
     setAviso(null); setEstado('trabajando');
     try {
-      const r = await api(`/exportar/cuenta-corriente/${clienteId}/enviar`, { metodo: 'POST', cuerpo: { desde: desde ? `${desde}-01` : undefined, para: para || undefined } });
+      const r = await api(`/exportar/cuenta-corriente/${clienteId}/enviar`, { metodo: 'POST', cuerpo: { desde: desde ? `${desde}-01` : undefined, para: para || undefined, individual: paga.length > 0 && !conjunta ? true : undefined } });
       setAviso({ ok: true, t: `Listo: se envió la cuenta corriente a ${r.a}.` });
     } catch (e) {
       setAviso({ ok: false, t: Object.values((e instanceof ErrorApi && e.detalles) || {}).flat()[0] || e.message });
@@ -123,6 +124,12 @@ export default function CuentaCorriente({ clienteId, clienteNombre, clienteEmail
         <button className="btn-sec btn-sm" onClick={porEmail} disabled={estado === 'trabajando'}>Enviar por email</button>
         {listo && <button className="btn-primario btn-sm" onClick={() => compartir(listo).catch(() => {})}>Compartir ahora</button>}
       </div>
+      {paga.length > 0 && (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-0.5" checked={conjunta} onChange={(e) => setConjunta(e.target.checked)} />
+          <span>Cuenta conjunta: incluir a los clientes que paga <span className="text-machine">({paga.map((x) => x.razonSocial).join(', ')})</span></span>
+        </label>
+      )}
       {aviso && <Alerta tipo={aviso.ok ? 'ok' : 'error'}>{aviso.t}</Alerta>}
       <DatosPago alCambiar={() => {}} />
     </div>

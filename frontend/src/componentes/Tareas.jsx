@@ -30,7 +30,7 @@ export function textoAviso(r) {
 }
 
 // Busca un cliente por nombre, CUIT, email o teléfono (opcional: una tarea puede ser interna).
-export function SelectorCliente({ valor, onChange }) {
+export function SelectorCliente({ valor, onChange, placeholder = 'Buscar cliente… (déjalo vacío para una tarea interna)', excluirId = null }) {
   const [q, setQ] = useState('');
   const [resultados, setResultados] = useState([]);
   const [abierto, setAbierto] = useState(false);
@@ -53,11 +53,11 @@ export function SelectorCliente({ valor, onChange }) {
   }
   return (
     <div className="relative">
-      <input className="campo" placeholder="Buscar cliente… (déjalo vacío para una tarea interna)" value={q}
+      <input className="campo" placeholder={placeholder} value={q}
         onFocus={() => setAbierto(true)} onBlur={() => setTimeout(() => setAbierto(false), 150)} onChange={(e) => setQ(e.target.value)} aria-label="Cliente" />
       {abierto && resultados.length > 0 && (
         <ul className="absolute z-20 mt-1 max-h-60 w-full overflow-auto border border-figure bg-white">
-          {resultados.map((c) => (
+          {resultados.filter((c) => c.id !== excluirId).map((c) => (
             <li key={c.id}>
               <button type="button" className="block w-full px-3 py-2 text-left text-sm"
                 onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange({ id: c.id, nombre: c.razonSocial }); setAbierto(false); setQ(''); }}>

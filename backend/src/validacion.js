@@ -40,6 +40,8 @@ const clienteSchema = z
     // Honorario mensual pactado (en pesos). Vacío = sin abono.
     // Recordatorios por email a este cliente (solo se envían si el administrador los activa en Avisos).
     recordatorios: z.boolean().optional(),
+    // Otro cliente que paga los honorarios de este (ej. una familia o un grupo de empresas). Vacío = paga él mismo.
+    pagadorId: z.preprocess((v) => (v === '' ? null : v), z.string().min(1).nullable()).optional(),
     // Personas que pueden ver este cliente (solo lo define un administrador).
     responsables: z.array(z.string().min(1)).max(100).optional(),
     abonoMensual: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number().min(0).max(1e9).nullable()).optional(),

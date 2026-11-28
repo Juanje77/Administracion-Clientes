@@ -2,7 +2,7 @@ const router = require('express').Router();
 const { db, aObjeto } = require('../db');
 const { borrarDocumentosDeCliente } = require('./documentos');
 const { borrarHonorarios } = require('../servicios/resumenes');
-const { invalidar } = require('../cache');
+const { invalidar, todosLosClientes } = require('../cache');
 const { requiereAdmin } = require('../middleware/auth');
 const { clienteSchema, interaccionSchema } = require('../validacion');
 const { filtrarYOrdenar } = require('../servicios/clientes');
@@ -37,6 +37,19 @@ async function responsablesValidos(ids) {
   const invalidos = unicos.filter((id, i) => !docs[i].exists || docs[i].data().rol === 'ADMIN' || docs[i].data().activo === false);
   if (invalidos.length) return { error: 'Hay personas que no existen, están desactivadas o son administradoras' };
   return unicos;
+}
+
+// El pagador es otro cliente que paga por este. Sin cadenas: un pagador no puede tener a su vez otro pagador, ni un cliente
+// que paga por otros puede pasar a tener pagador. Devuelve el mensaje de error o null.
+async function validarPagador(clienteId, pagadorId) {
+  if (!pagadorId) return null;
+  if (pagadorId === clienteId) return 'Un cliente no puede pagarse a sí mismo: dejalo vacío si paga él.';
+  const todos = await todosLosClientes();
+  const pagador = todos.find((c) => c.id === pagadorId);
+  if (!pagador) return 'El cliente que paga no existe.';
+  if (pagador.pagadorId) return `${pagador.razonSocial} ya tiene otro cliente que lo paga: elegí directamente a quien paga.`;
+  if (clienteId && todos.some((c) => c.pagadorId === clienteId)) return 'Este cliente paga por otros: primero hay que sacarles el pagador.';
+  return null;
 }
 
 // Un cliente que la persona no puede ver es, para ella, un cliente inexistente.
@@ -84,6 +97,8 @@ router.post('/', async (req, res) => {
     // quien tiene acceso limitado no se queda sin ver el cliente que acaba de crear
     datos.responsables = req.usuario.todosLosClientes ? [] : [req.usuario.id];
   }
+  const errorPagador = await validarPagador(null, datos.pagadorId);
+  if (errorPagador) return res.status(400).json({ error: 'Datos inválidos', detalles: { pagadorId: [errorPagador] } });
   const ahora = new Date();
   const ref = clientes().doc();
   const nuevo = { ...datos, obligaciones: datos.obligaciones ?? [], etiquetas: normalizarEtiquetas(etiquetas), creadoEn: ahora, actualizadoEn: ahora };
@@ -105,10 +120,19 @@ router.post('/', async (req, res) => {
   res.status(201).json({ ...salida({ id: ref.id, ...nuevo }, req.usuario), calendario });
 });
 
+// Clientes que paga este (y quién lo paga a él), solo entre los que la persona puede ver.
+async function relacionesDePago(c, usuario) {
+  const visibles = await clientesVisibles(usuario);
+  const paga = visibles.filter((x) => x.pagadorId === c.id).map((x) => ({ id: x.id, razonSocial: x.razonSocial })).sort((a, b) => a.razonSocial.localeCompare(b.razonSocial, 'es'));
+  const p = c.pagadorId ? visibles.find((x) => x.id === c.pagadorId) : null;
+  return { paga, pagador: p ? { id: p.id, razonSocial: p.razonSocial } : null };
+}
+
 router.get('/:id', async (req, res) => {
   const doc = await clientes().doc(req.params.id).get();
   if (!doc.exists) return res.status(404).json({ error: 'Cliente no encontrado' });
-  res.json(salida(aObjeto(doc), req.usuario));
+  const c = aObjeto(doc);
+  res.json({ ...salida(c, req.usuario), ...(await relacionesDePago(c, req.usuario)) });
 });
 
 router.put('/:id', async (req, res) => {
@@ -126,6 +150,8 @@ router.put('/:id', async (req, res) => {
   } else {
     delete datos.responsables; // solo un administrador cambia quién ve el cliente
   }
+  const errorPagador = await validarPagador(req.params.id, datos.pagadorId);
+  if (errorPagador) return res.status(400).json({ error: 'Datos inválidos', detalles: { pagadorId: [errorPagador] } });
   const claveNueva = claveCuit(datos.cuit);
   try {
     const resultado = await db.runTransaction(async (tx) => {
@@ -164,7 +190,9 @@ router.delete('/:id', async (req, res) => {
       await db.recursiveDelete(ref); // borra también el historial (subcolección)
       await borrarDocumentosDeCliente(req.params.id);
       await borrarHonorarios((await db.collection('honorarios').where('clienteId', '==', req.params.id).get()).docs); // con sus cobros y totales
-      await require('../servicios/claves').borrarDeCliente(req.params.id); // y sus claves cifradas
+      await require('../servicios/claves').borrarDeCliente(req.params.id); // y sus claves
+      const pagados = await clientes().where('pagadorId', '==', req.params.id).get(); // los clientes que pagaba pasan a pagar por sí mismos
+      await Promise.all(pagados.docs.map((d) => d.ref.update({ pagadorId: null })));
       for (const col of ['tareas', 'vencimientos', 'pagos']) {
         const huerfanos = await db.collection(col).where('clienteId', '==', req.params.id).get();
         await Promise.all(huerfanos.docs.map((d) => d.ref.delete()));
