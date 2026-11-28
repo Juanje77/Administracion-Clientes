@@ -1934,7 +1934,7 @@ describe('cuenta corriente en PDF', () => {
       ['2030-03-05', 0, 20000, 30000],
     ]);
     expect(cc.saldo).toBe(30000);
-    expect(cc.totales).toEqual({ debe: 150000, haber: 120000 });
+    expect(cc.totales).toEqual({ debe: 150000, haber: 120000, descuentos: 0 });
     expect(cc.filas[3].concepto).toMatch(/Pago \(efectivo\).*Honorarios \(2030-02\).*Parcial/);
     // coincide con la deuda que muestra Honorarios
     const deuda = (await admin.get('/api/honorarios/deudores').expect(200)).body.datos.find((d) => d.clienteId === u.c);
@@ -1946,7 +1946,7 @@ describe('cuenta corriente en PDF', () => {
     expect(cc.filas[0]).toMatchObject({ concepto: 'Saldo anterior', saldo: 0, anterior: true });
     expect(cc.filas.slice(1).map((f) => f.fecha)).toEqual(['2030-02-01', '2030-03-05']);
     expect(cc.saldo).toBe(30000);
-    expect(cc.totales).toEqual({ debe: 50000, haber: 20000 });
+    expect(cc.totales).toEqual({ debe: 50000, haber: 20000, descuentos: 0 });
   });
 
   it('genera el PDF (con tildes en el nombre del archivo) y respeta permisos', async () => {
@@ -2189,6 +2189,8 @@ describe('descuentos', () => {
       ['Descuento 10% · Paga varios clientes · 2032-01', 0, 10000, 90000],
     ]);
     expect(cc.saldo).toBe(90000);
+    expect(cc.totales).toMatchObject({ debe: 100000, haber: 10000, descuentos: 10000 }); // el PDF aclara cuánto fue descuento
+    expect(cc.filas.filter((x) => x.esDescuento)).toHaveLength(1);
     // coincide con lo que figura como deuda
     expect(cc.saldo).toBe((await admin.get('/api/honorarios/deudores').expect(200)).body.datos.find((d) => d.clienteId === u.c).saldo);
   });

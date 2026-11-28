@@ -68,7 +68,7 @@ function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago, p
     cabecera();
     filas.forEach((f, i) => {
       if (y > doc.page.height - 120) { doc.addPage(); y = 50; cabecera(); }
-      celdas([fecha(f.fecha), ...(conjunta ? [f.cliente || ''] : []), f.concepto, f.debe ? dinero.format(f.debe) : '', f.haber ? dinero.format(f.haber) : '', dinero.format(f.saldo)], y, { fondo: i % 2 ? '#f4f5f7' : null, negrita: Boolean(f.anterior) });
+      celdas([fecha(f.fecha), ...(conjunta ? [f.cliente || ''] : []), f.concepto, f.debe ? dinero.format(f.debe) : '', f.haber ? dinero.format(f.haber) : '', dinero.format(f.saldo)], y, { fondo: i % 2 ? '#f4f5f7' : null, negrita: Boolean(f.anterior), color: f.esDescuento ? VERDE : '#14202e' });
       y += 18;
     });
     if (filas.length === 0) { doc.fillColor(TENUE).font('Helvetica').fontSize(9).text('Todavía no hay movimientos.', 44, y); y += 18; }
@@ -76,6 +76,10 @@ function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago, p
     doc.moveTo(40, y).lineTo(40 + ancho, y).strokeColor(AZUL).lineWidth(1).stroke();
     y += 6;
     celdas(['', ...(conjunta ? [''] : []), 'TOTALES', dinero.format(totales.debe), dinero.format(totales.haber), dinero.format(saldo)], y, { negrita: true });
+    if (totales.descuentos > 0) {
+      y += 18;
+      doc.fillColor(VERDE).font('Helvetica-Bold').fontSize(9.5).text(`Descuentos otorgados: ${dinero.format(totales.descuentos)} (ya incluidos en la columna Haber).`, 40, y, { width: ancho, lineBreak: false });
+    }
     y += 30;
 
     // Resumen por cliente (cuenta conjunta)

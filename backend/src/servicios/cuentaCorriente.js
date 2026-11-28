@@ -23,7 +23,7 @@ async function cuentaCorriente(clientes, { desde = null } = {}) {
       // A precio de lista, y el descuento en una fila aparte: así el cliente ve cuánto se le descontó y por qué.
       ...honorarios.map((h) => ({ cliente: cli.razonSocial, fecha: `${h.periodo}-01`, orden: 0, concepto: `${h.concepto} · ${h.periodo}`, debe: h.montoLista ?? h.monto, haber: 0 })),
       ...honorarios.filter((h) => h.descuento > 0).map((h) => ({
-        cliente: cli.razonSocial, fecha: `${h.periodo}-01`, orden: 0.5, debe: 0, haber: h.descuento,
+        cliente: cli.razonSocial, fecha: `${h.periodo}-01`, orden: 0.5, debe: 0, haber: h.descuento, esDescuento: true,
         concepto: `Descuento${h.descuentoPorc ? ` ${String(h.descuentoPorc).replace('.', ',')}%` : ''}${h.descuentoMotivo ? ` · ${h.descuentoMotivo}` : ''} · ${h.periodo}`,
       })),
       ...pagoSnap.docs.map(aObjeto).map((p) => ({
@@ -50,6 +50,7 @@ async function cuentaCorriente(clientes, { desde = null } = {}) {
   const totales = {
     debe: redondear(filas.reduce((t, f) => t + f.debe, 0)),
     haber: redondear(filas.reduce((t, f) => t + f.haber, 0)),
+    descuentos: redondear(filas.filter((f) => f.esDescuento).reduce((t, f) => t + f.haber, 0)), // ya incluidos en el haber
   };
   return { filas, saldo, totales, porCliente };
 }
