@@ -73,7 +73,7 @@ export function CobroForm({ honorario, alGuardar, alCancelar }) {
 // Cambiar el descuento de un honorario (en % o en pesos): el cliente lo ve en su cuenta corriente.
 export function DescuentoForm({ honorario, alGuardar, alCancelar }) {
   const lista = honorario.montoLista ?? honorario.monto + (honorario.descuento || 0);
-  const [tipo, setTipo] = useState(honorario.descuentoPorc ? 'porc' : 'pesos');
+  const [tipo, setTipo] = useState(honorario.descuentoPorc && honorario.descuentoTipo !== 'monto' ? 'porc' : 'pesos');
   const [valor, setValor] = useState(String(tipo === 'porc' ? honorario.descuentoPorc : honorario.descuento || ''));
   const [motivo, setMotivo] = useState(honorario.descuentoMotivo || '');
   const [error, setError] = useState('');

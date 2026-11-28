@@ -64,7 +64,8 @@ function conDescuento(lista, { descuento = null, descuentoPorc = null } = {}) {
   let desc = descuento !== null && descuento !== undefined ? redondear(descuento) : descuentoPorc ? redondear((bruto * descuentoPorc) / 100) : 0;
   desc = Math.min(Math.max(desc, 0), bruto);
   const porc = descuentoPorc && (descuento === null || descuento === undefined) ? descuentoPorc : desc && bruto ? redondear((desc / bruto) * 100) : 0;
-  return { montoLista: bruto, descuento: desc, descuentoPorc: desc ? porc : 0, monto: redondear(bruto - desc) };
+  const enPesos = descuento !== null && descuento !== undefined; // cómo lo cargó la persona: así el cliente ve "$ 25.000" o "10%", sin porcentajes inventados
+  return { montoLista: bruto, descuento: desc, descuentoPorc: desc ? porc : 0, descuentoTipo: desc ? (enPesos ? 'monto' : 'porc') : null, monto: redondear(bruto - desc) };
 }
 
 module.exports = { conDescuento, honorarios, consultar, deudores, conEstado, redondear, mesActual };

@@ -42,6 +42,7 @@ const clienteSchema = z
     recordatorios: z.boolean().optional(),
     // Descuento fijo que se le hace a este cliente (en %): se aplica solo a los honorarios que se generan y se le muestra en su cuenta.
     descuentoPorc: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number().min(0).max(100).nullable()).optional(),
+    descuentoMonto: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number().min(0).max(1e9).nullable()).optional(), // o un monto fijo en pesos (si están los dos, manda el monto)
     descuentoMotivo: opcional(z.string().trim().max(120)),
     // Otro cliente que paga los honorarios de este (ej. una familia o un grupo de empresas). Vacío = paga él mismo.
     pagadorId: z.preprocess((v) => (v === '' ? null : v), z.string().min(1).nullable()).optional(),

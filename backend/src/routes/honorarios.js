@@ -74,7 +74,7 @@ router.post('/generar', async (req, res) => {
   const nuevos = conAbono.filter((_, i) => !existentes[i].exists);
   for (let i = 0; i < nuevos.length; i += 400) {
     const lote = db.batch();
-    const tanda = nuevos.slice(i, i + 400).map((c) => ({ c, d: conDescuento(c.abonoMensual, { descuentoPorc: c.descuentoPorc || 0 }) })); // el descuento fijo del cliente
+    const tanda = nuevos.slice(i, i + 400).map((c) => ({ c, d: conDescuento(c.abonoMensual, { descuento: c.descuentoMonto > 0 ? c.descuentoMonto : undefined, descuentoPorc: c.descuentoPorc || 0 }) })); // el descuento fijo del cliente (monto o %)
     sumarFacturado(lote, periodo, redondear(tanda.reduce((t, x) => t + x.d.monto, 0)));
     for (const { c, d } of tanda) {
       lote.create(honorarios().doc(`${c.id}_abono_${periodo}`), {

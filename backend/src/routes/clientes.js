@@ -23,7 +23,7 @@ const normalizarEtiquetas = (lista = []) => [...new Set(lista.map((n) => n.toLow
 // Quién puede ver el cliente (responsables) solo lo ve un administrador.
 const salida = (c, usuario) => {
   const out = { ...c, obligaciones: c.obligaciones || [], etiquetas: (c.etiquetas || []).map((nombre) => ({ nombre })) };
-  if (!usuario.verDinero) { delete out.abonoMensual; delete out.descuentoPorc; delete out.descuentoMotivo; }
+  if (!usuario.verDinero) { delete out.abonoMensual; delete out.descuentoPorc; delete out.descuentoMonto; delete out.descuentoMotivo; }
   if (usuario.rol === 'ADMIN') out.responsables = c.responsables || [];
   else delete out.responsables;
   return out;
@@ -88,7 +88,7 @@ router.post('/', async (req, res) => {
   const r = clienteSchema.safeParse(req.body);
   if (!r.success) return errorValidacion(res, r.error);
   const { etiquetas, ...datos } = r.data;
-  if (!req.usuario.verDinero) { delete datos.abonoMensual; delete datos.descuentoPorc; delete datos.descuentoMotivo; } // no puede fijar el abono ni el descuento
+  if (!req.usuario.verDinero) { delete datos.abonoMensual; delete datos.descuentoPorc; delete datos.descuentoMonto; delete datos.descuentoMotivo; } // no puede fijar el abono ni el descuento
   if (req.usuario.rol === 'ADMIN') {
     const resp = await responsablesValidos(datos.responsables ?? []);
     if (resp.error) return res.status(400).json({ error: 'Datos inválidos', detalles: { responsables: [resp.error] } });
@@ -140,7 +140,7 @@ router.put('/:id', async (req, res) => {
   if (!r.success) return errorValidacion(res, r.error);
   const ref = clientes().doc(req.params.id);
   const { etiquetas, ...datos } = r.data;
-  if (!req.usuario.verDinero) { delete datos.abonoMensual; delete datos.descuentoPorc; delete datos.descuentoMotivo; } // conserva el abono y el descuento que ya tenía
+  if (!req.usuario.verDinero) { delete datos.abonoMensual; delete datos.descuentoPorc; delete datos.descuentoMonto; delete datos.descuentoMotivo; } // conserva el abono y el descuento que ya tenía
   if (req.usuario.rol === 'ADMIN') {
     if (datos.responsables) {
       const resp = await responsablesValidos(datos.responsables);

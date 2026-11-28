@@ -2194,4 +2194,22 @@ describe('descuentos', () => {
     // coincide con lo que figura como deuda
     expect(cc.saldo).toBe((await admin.get('/api/honorarios/deudores').expect(200)).body.datos.find((d) => d.clienteId === u.c).saldo);
   });
+
+  it('el descuento fijo del cliente también puede ser un monto en pesos', async () => {
+    const x = (await admin.post('/api/clientes').send({ razonSocial: 'Descuento En Monto', estado: 'ACTIVO', cuit: (() => { let c; for (let n = 3055550200; !c; n++) c = cuitDe(String(n)); return c; })(), condicionIva: 'RI', abonoMensual: 80000, descuentoMonto: 8000, descuentoMotivo: 'Convenio' }).expect(201)).body;
+    expect(x).toMatchObject({ descuentoMonto: 8000 });
+    await admin.post('/api/honorarios/generar').send({ periodo: '2032-07' }).expect(201);
+    const h = (await admin.get(`/api/honorarios?clienteId=${x.id}`).expect(200)).body.datos.find((y) => y.periodo === '2032-07');
+    expect(h).toMatchObject({ montoLista: 80000, descuento: 8000, descuentoPorc: 10, monto: 72000, descuentoMotivo: 'Convenio' });
+    const cc = await cuentaCorriente(x.id);
+    expect(cc.filas.map((f) => [f.concepto, f.debe, f.haber, f.saldo])).toEqual([
+      ['Honorarios mensuales · 2032-07', 80000, 0, 80000],
+      ['Descuento · Convenio · 2032-07', 0, 8000, 72000], // cargado en pesos: sin porcentaje inventado
+    ]);
+    // el descuento en pesos en un honorario puntual y en la cuenta conjunta
+    const h2 = (await admin.post('/api/honorarios').send({ clienteId: x.id, periodo: '2032-08', concepto: 'Balance', monto: 50000, descuento: 2500 }).expect(201)).body;
+    const conj = await cuentaCorriente([{ id: x.id, razonSocial: 'Descuento En Monto' }]);
+    expect(conj.filas.find((f) => f.esDescuento && f.fecha === '2032-08-01')).toMatchObject({ haber: 2500, cliente: 'Descuento En Monto' });
+    expect(h2.monto).toBe(47500);
+  });
 });
