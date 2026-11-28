@@ -106,12 +106,15 @@ function tareaAsignada({ nombre, quien, titulo, cliente, vence, descripcion, est
 // Recibo de pago al cliente.
 const MEDIOS = { EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencia', CHEQUE: 'Cheque', TARJETA: 'Tarjeta', OTRO: 'Otro' };
 const numeroRecibo = (n) => `R-${String(n || 0).padStart(8, '0')}`;
-function recibo({ cliente, estudio, numero, fecha: f, concepto, periodo, monto, medio, nota, saldo }) {
+function recibo({ cliente, estudio, numero, fecha: f, concepto, periodo, monto, medio, nota, saldo, descuento = null }) {
+  // descuento: { lista, monto, porc, motivo, neto } si el honorario lo tiene: el cliente ve cuánto se le descontó y por qué
+  const textoDescuento = descuento ? `Descuento${descuento.porc ? ` ${String(descuento.porc).replace('.', ',')}%` : ''}${descuento.motivo ? ` · ${descuento.motivo}` : ''}` : '';
   const filas = [
     ...(numero ? [['Recibo N°', numeroRecibo(numero)]] : []),
     ['Fecha', fecha(f)],
     ['Recibimos de', esc(cliente)],
     ['Concepto', `${esc(concepto)} · ${esc(periodo)}`],
+    ...(descuento ? [['Precio de lista', pesos(descuento.lista)], [esc(textoDescuento), `− ${pesos(descuento.monto)}`], ['Total del concepto', `<strong>${pesos(descuento.neto)}</strong>`]] : []),
     ['Medio de pago', MEDIOS[medio] || esc(medio)],
     ...(nota ? [['Nota', esc(nota)]] : []),
   ].map(([k, v]) => `<tr><td style="padding:4px 16px 4px 0;color:${TENUE};vertical-align:top">${k}</td><td style="padding:4px 0">${v}</td></tr>`).join('');
@@ -121,6 +124,7 @@ function recibo({ cliente, estudio, numero, fecha: f, concepto, periodo, monto, 
 <p style="font-size:14px;margin:0;color:${saldo > 0 ? OCRE : TENUE}">${saldo > 0 ? `Saldo pendiente de este concepto: ${pesos(saldo)}` : 'Este concepto queda cancelado.'}</p>
 <p style="font-size:12px;color:${TENUE};margin:16px 0 0">Este comprobante acredita el pago recibido. No reemplaza a la factura.</p>`, PIE_CLIENTE(estudio));
   const text = [`Recibo de pago - ${estudio}`, numero ? `Recibo N°: ${numeroRecibo(numero)}` : '', `Fecha: ${fecha(f)}`, `Recibimos de: ${cliente}`, `Concepto: ${concepto} (${periodo})`,
+    ...(descuento ? [`Precio de lista: ${pesos(descuento.lista)}`, `${textoDescuento}: -${pesos(descuento.monto)}`, `Total del concepto: ${pesos(descuento.neto)}`] : []),
     `Medio de pago: ${MEDIOS[medio] || medio}`, nota ? `Nota: ${nota}` : '', `Importe: ${pesos(monto)}`,
     saldo > 0 ? `Saldo pendiente de este concepto: ${pesos(saldo)}` : 'Este concepto queda cancelado.', '', 'Este comprobante acredita el pago recibido. No reemplaza a la factura.', `\n${estudio}`].filter((l) => l !== '').join('\n');
   return { html, text, subject: `Recibo de pago${numero ? ` ${numeroRecibo(numero)}` : ''} - ${estudio}` };

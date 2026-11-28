@@ -1699,6 +1699,20 @@ describe('recibo por email al cobrar', () => {
     expect(enviados).toHaveLength(antes);
   });
 
+  it('si el honorario tiene descuento, el recibo muestra el precio de lista, el descuento y el total', async () => {
+    const cli = (await admin.post('/api/clientes').send({ razonSocial: 'Recibo Con Descuento', email: 'desc@cliente.test', estado: 'POTENCIAL' }).expect(201)).body.id;
+    const h = (await admin.post('/api/honorarios').send({ clienteId: cli, periodo: '2026-10', concepto: 'Honorarios', monto: 10000, descuentoPorc: 10, descuentoMotivo: 'Paga varios clientes' }).expect(201)).body.id;
+    const antes = enviados.length;
+    expect((await admin.post(`/api/honorarios/${h}/pagos`).send({ monto: 9000 }).expect(201)).body.recibo).toBe('enviado');
+    const m = enviados[antes];
+    expect(m.text).toMatch(/Precio de lista: .*10\.000,00/);
+    expect(m.text).toMatch(/Descuento 10% · Paga varios clientes: -.*1\.000,00/);
+    expect(m.text).toMatch(/Total del concepto: .*9\.000,00/);
+    expect(m.text).toMatch(/Importe: .*9\.000,00/);
+    expect(m.html).toContain('Descuento 10% · Paga varios clientes');
+    expect(m.text).toContain('Este concepto queda cancelado'); // pagó el neto: el saldo es cero
+  });
+
   it('si el correo falla el cobro queda registrado; reenviar vuelve a mandarlo', async () => {
     fallar = true;
     const r = (await admin.post(`/api/honorarios/${u.con2}/pagos`).send({ monto: 500 }).expect(201)).body;

@@ -20,6 +20,7 @@ async function enviarRecibo({ pago, honorario, cliente, reenviar = false }) {
   const m = P.recibo({
     cliente: cliente.razonSocial, estudio: correo.estudio(), numero: pago.numero, fecha: pago.fecha, concepto: honorario.concepto,
     periodo: honorario.periodo, monto: pago.monto, medio: pago.medio, nota: pago.nota, saldo: honorario.saldo,
+    descuento: honorario.descuento > 0 ? { lista: honorario.montoLista ?? honorario.monto + honorario.descuento, monto: honorario.descuento, porc: honorario.descuentoPorc, motivo: honorario.descuentoMotivo, neto: honorario.monto } : null,
   });
   registro.asunto = m.subject;
 
