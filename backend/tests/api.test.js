@@ -2366,7 +2366,7 @@ describe('interés por mora', () => {
 
 describe('corrección de abonos no toca meses anteriores', () => {
   it('rechaza aplicar el cambio a un mes pasado', async () => {
-    const r = await admin.put('/api/honorarios/abonos').send({ aplicarAlMes: '2020-01', cambios: [] }).expect(400);
+    const r = await admin.put('/api/honorarios/abonos').send({ aplicarAlMes: '2020-01', cambios: [{ clienteId: 'x', abonoMensual: 1000 }] }).expect(400);
     expect(r.body.error).toMatch(/meses anteriores/);
   });
 });
