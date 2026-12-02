@@ -220,6 +220,8 @@ cobrado de sus clientes y sueldo del mes) y **datos para completar** (clientes a
 - Los cobros viven en la colección `pagos` (con `honorarioId`, `clienteId` y `fecha`) para poder sumarlos por fecha en todo el estudio.
 
 ## Honorarios y cobros
+
+**Cambiar los abonos mensuales de muchos clientes (Honorarios → Abonos mensuales):** una tabla con todos los clientes activos, su abono actual y un campo de abono nuevo. Se puede **aumentar todos un %** (con redondeo a $100, $500, $1.000 o $5.000; solo sobre los que se ven y tienen abono), corregir cualquier monto a mano, y ver el total mensual antes y después. Al guardar, además, se puede **corregir el honorario del mes** ya generado (solo si no tiene cobros; mantiene el descuento fijo de cada cliente y acomoda los totales del Inicio). Cada cambio queda registrado (abono anterior y nuevo, quién y cuándo) en `abonoCambios`. Cada persona cambia solo los clientes que puede ver.
 - En cada cliente cargas su **abono mensual**. En *Honorarios → Generar abonos del mes* se crea el honorario del mes de cada
   cliente **activo** con abono (si lo generas dos veces no duplica). También puedes agregar honorarios sueltos (ej. "Balance anual") dentro del cliente.
 - Los **cobros** se registran uno a uno (parciales o totales, con fecha, medio de pago y nota). No se puede cobrar más que el saldo.

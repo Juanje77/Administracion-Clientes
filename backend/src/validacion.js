@@ -152,6 +152,14 @@ const honorarioCambiosSchema = z.object({
   descuento: z.coerce.number().min(0).max(1e9).optional(),
   descuentoMotivo: opcional(z.string().trim().max(120)),
 });
+// Cambio masivo de abonos mensuales: [{ clienteId, abonoMensual }] ('' o null = sin abono)
+const abonosSchema = z.object({
+  cambios: z.array(z.object({
+    clienteId: z.string().min(1),
+    abonoMensual: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number().min(0).max(1e9).nullable()),
+  })).min(1, 'No hay cambios para guardar').max(1000),
+  aplicarAlMes: periodo.optional(), // actualizar también el honorario de ese mes si todavía no se cobró nada
+});
 const MEDIOS_PAGO = ['EFECTIVO', 'TRANSFERENCIA', 'CHEQUE', 'TARJETA', 'OTRO'];
 const pagoSchema = z.object({
   monto,
@@ -206,5 +214,5 @@ const passwordSchema = z.object({
 module.exports = {
   cuitValido, clienteSchema, interaccionSchema, usuarioSchema, usuarioCambiosSchema,
   tareaSchema, tareaCambiosSchema, vencimientoSchema, calendarioSchema, passwordSchema, periodo,
-  honorarioSchema, honorarioCambiosSchema, pagoSchema, pagoSueldoSchema, clavesSchema, datosPagoSchema, CATEGORIAS_DOC, avisosConfigSchema,
+  honorarioSchema, honorarioCambiosSchema, abonosSchema, pagoSchema, pagoSueldoSchema, clavesSchema, datosPagoSchema, CATEGORIAS_DOC, avisosConfigSchema,
 };

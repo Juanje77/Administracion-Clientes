@@ -5,9 +5,10 @@ const router = require('express').Router();
 const { db, aObjeto } = require('../db');
 const { todosLosClientes } = require('../cache');
 const { requiereAdmin } = require('../middleware/auth');
-const { idsVisibles, puedeVerCliente, exigirCliente } = require('../servicios/acceso');
+const { idsVisibles, puedeVerCliente, exigirCliente, clientesVisibles } = require('../servicios/acceso');
+const { invalidar } = require('../cache');
 const pagoDatos = require('../servicios/pago');
-const { honorarioSchema, honorarioCambiosSchema, pagoSchema, datosPagoSchema } = require('../validacion');
+const { abonosSchema, honorarioSchema, honorarioCambiosSchema, pagoSchema, datosPagoSchema } = require('../validacion');
 const { hoy, mapaClientes } = require('../util');
 const { conDescuento, honorarios, consultar, deudores, conEstado, redondear } = require('../servicios/honorarios');
 const { enviarRecibo } = require('../servicios/recibos');
@@ -28,6 +29,55 @@ router.put('/datos-pago', requiereAdmin, async (req, res) => {
   const r = datosPagoSchema.safeParse(req.body);
   if (!r.success) return res.status(400).json({ error: 'Datos inválidos', detalles: r.error.flatten().fieldErrors });
   res.json(await pagoDatos.guardar(r.data));
+});
+
+// ---- Abonos mensuales: ver y cambiar el abono de muchos clientes de una vez ----
+router.get('/abonos', async (req, res) => {
+  const lista = (await clientesVisibles(req.usuario)).filter((c) => c.estado === 'ACTIVO')
+    .map((c) => ({ id: c.id, razonSocial: c.razonSocial, abonoMensual: c.abonoMensual ?? null, descuentoPorc: c.descuentoPorc ?? 0, pagadorId: c.pagadorId ?? null }))
+    .sort((a, b) => a.razonSocial.localeCompare(b.razonSocial, 'es'));
+  res.json(lista);
+});
+
+// Guarda los abonos nuevos (solo de clientes que la persona puede ver). Si se indica `aplicarAlMes`, también corrige el honorario
+// mensual de ese período —el generado con "Generar abonos del mes"— siempre que todavía no tenga cobros; conserva el descuento del cliente.
+router.put('/abonos', async (req, res) => {
+  const r = abonosSchema.safeParse(req.body);
+  if (!r.success) return res.status(400).json({ error: 'Datos inválidos', detalles: r.error.flatten().fieldErrors });
+  const visibles = new Map((await clientesVisibles(req.usuario)).map((c) => [c.id, c]));
+  const invalidos = r.data.cambios.filter((c) => !visibles.has(c.clienteId));
+  if (invalidos.length) return res.status(400).json({ error: 'Hay clientes que no existen o no podés ver' });
+  const cambios = r.data.cambios.filter((c) => (visibles.get(c.clienteId).abonoMensual ?? null) !== c.abonoMensual);
+
+  for (let i = 0; i < cambios.length; i += 200) {
+    const lote = db.batch();
+    for (const c of cambios.slice(i, i + 200)) {
+      lote.update(db.collection('clientes').doc(c.clienteId), { abonoMensual: c.abonoMensual, actualizadoEn: new Date() });
+      lote.create(db.collection('abonoCambios').doc(), { clienteId: c.clienteId, anterior: visibles.get(c.clienteId).abonoMensual ?? null, nuevo: c.abonoMensual, usuarioId: req.usuario.id, fecha: new Date() });
+    }
+    await lote.commit();
+  }
+  if (cambios.length) await invalidar();
+
+  const resultado = { clientes: cambios.length, honorarios: 0, omitidos: [] };
+  if (r.data.aplicarAlMes && cambios.length) {
+    for (const c of cambios) {
+      const cli = visibles.get(c.clienteId);
+      const ref = honorarios().doc(`${c.clienteId}_abono_${r.data.aplicarAlMes}`);
+      const doc = await ref.get();
+      if (!doc.exists) continue; // ese mes todavía no se generó: se generará con el abono nuevo
+      const h = doc.data();
+      if (h.pagado > 0) { resultado.omitidos.push({ cliente: cli.razonSocial, motivo: 'ya tiene cobros en ese mes' }); continue; }
+      if (c.abonoMensual === null || c.abonoMensual <= 0) { resultado.omitidos.push({ cliente: cli.razonSocial, motivo: 'se quitó el abono: borrá el honorario a mano si no corresponde' }); continue; }
+      const d = conDescuento(c.abonoMensual, { descuentoPorc: cli.descuentoPorc || 0 });
+      const lote = db.batch();
+      lote.update(ref, { ...d, descuentoMotivo: d.descuento ? cli.descuentoMotivo ?? null : null, saldo: d.monto });
+      sumarFacturado(lote, h.periodo, d.monto - h.monto);
+      await lote.commit();
+      resultado.honorarios += 1;
+    }
+  }
+  res.json(resultado);
 });
 
 // ?periodo=AAAA-MM | ?clienteId=... | (nada = todo lo adeudado). Filtros extra: estado, q.

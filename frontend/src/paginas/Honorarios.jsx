@@ -126,6 +126,124 @@ function Deudores() {
   );
 }
 
+// Cambiar los abonos mensuales de muchos clientes de una vez: un aumento en % para todos (con redondeo) y/o ajustes uno por uno.
+function Abonos() {
+  const [lista, setLista] = useState(null);
+  const [nuevo, setNuevo] = useState({}); // clienteId -> texto del abono nuevo
+  const [q, setQ] = useState('');
+  const [pct, setPct] = useState('');
+  const [redondeo, setRedondeo] = useState('1000');
+  const [aplicar, setAplicar] = useState(true);
+  const [mes, setMes] = useState(mesActual());
+  const [msg, setMsg] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+
+  const cargar = () => api('/honorarios/abonos').then((l) => { setLista(l); setNuevo({}); }).catch((e) => setMsg({ ok: false, texto: e.message }));
+  useEffect(() => { cargar(); }, []);
+
+  if (!lista) return msg ? <Alerta tipo="error">{msg.texto}</Alerta> : <p className="text-machine">Cargando…</p>;
+  const texto = q.trim().toLowerCase();
+  const visibles = lista.filter((c) => !texto || c.razonSocial.toLowerCase().includes(texto));
+  const valorNuevo = (c) => (nuevo[c.id] !== undefined ? nuevo[c.id] : c.abonoMensual === null ? '' : String(c.abonoMensual));
+  const numero = (c) => { const t = valorNuevo(c); return t === '' ? null : Number(t); };
+  const cambios = lista.filter((c) => { const n = numero(c); return n !== (c.abonoMensual ?? null) && (n === null || Number.isFinite(n)); });
+  const suma = (f) => lista.reduce((t, c) => t + (f(c) || 0), 0);
+
+  function aumentar() {
+    const p = Number(pct);
+    if (!Number.isFinite(p) || p === 0) return;
+    const paso = Number(redondeo) || 0;
+    const x = {};
+    for (const c of visibles) {
+      if (!(c.abonoMensual > 0)) continue; // sin abono: no se toca
+      const bruto = c.abonoMensual * (1 + p / 100);
+      x[c.id] = String(paso ? Math.round(bruto / paso) * paso : Math.round(bruto * 100) / 100);
+    }
+    setNuevo({ ...nuevo, ...x });
+    setMsg(null);
+  }
+
+  async function guardar() {
+    if (cambios.length === 0) return;
+    setGuardando(true); setMsg(null);
+    try {
+      const r = await api('/honorarios/abonos', { metodo: 'PUT', cuerpo: { cambios: cambios.map((c) => ({ clienteId: c.id, abonoMensual: numero(c) })), aplicarAlMes: aplicar ? mes : undefined } });
+      const partes = [`Listo: se cambió el abono de ${r.clientes} ${r.clientes === 1 ? 'cliente' : 'clientes'}.`];
+      if (aplicar) partes.push(`Se corrigió el honorario de ${mes} en ${r.honorarios}.`);
+      if (r.omitidos?.length) partes.push(`No se tocó el de ${mes} en: ${r.omitidos.map((o) => `${o.cliente} (${o.motivo})`).join('; ')}.`);
+      setMsg({ ok: true, texto: partes.join(' ') });
+      await cargar();
+    } catch (ex) {
+      setMsg({ ok: false, texto: ex.message });
+    } finally { setGuardando(false); }
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-machine">Cambiá el abono mensual de varios clientes juntos. Los honorarios que se generen desde ahora usan el abono nuevo (con el descuento fijo de cada cliente).</p>
+
+      <div className="space-y-3 border border-regla bg-white p-4">
+        <p className="text-sm font-medium">Aumentar todos los abonos del listado</p>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-xs text-machine">Aumento %
+            <input className="campo !w-28" type="number" step="0.5" placeholder="Ej. 15" value={pct} onChange={(e) => setPct(e.target.value)} aria-label="Porcentaje de aumento" />
+          </label>
+          <label className="text-xs text-machine">Redondear a
+            <select className="campo !w-40" value={redondeo} onChange={(e) => setRedondeo(e.target.value)} aria-label="Redondeo">
+              <option value="0">Sin redondeo</option><option value="100">$ 100</option><option value="500">$ 500</option><option value="1000">$ 1.000</option><option value="5000">$ 5.000</option>
+            </select>
+          </label>
+          <button className="btn-sec" onClick={aumentar} disabled={!pct}>Calcular nuevos abonos</button>
+          {cambios.length > 0 && <button className="enlace text-sm" onClick={() => setNuevo({})}>Descartar cambios</button>}
+        </div>
+        <p className="text-xs text-machine">Solo se calcula sobre los clientes que se ven abajo (si buscás por nombre, solo esos) y que tienen abono. Revisalo antes de guardar: podés corregir cualquier monto a mano.</p>
+      </div>
+
+      <input className="campo !w-72" placeholder="Buscar cliente" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar cliente" />
+
+      <div className="overflow-x-auto panel-plano">
+        <table className="w-full text-left text-sm">
+          <thead className="encabezado-tabla">
+            <tr><th className="px-3 py-2">Cliente</th><th className="px-3 py-2 text-right">Abono actual</th><th className="px-3 py-2">Abono nuevo</th><th className="px-3 py-2 text-right">Diferencia</th></tr>
+          </thead>
+          <tbody className="divide-y">
+            {visibles.map((c) => {
+              const n = numero(c);
+              const cambio = n !== (c.abonoMensual ?? null);
+              const dif = n !== null && c.abonoMensual > 0 ? n - c.abonoMensual : null;
+              return (
+                <tr key={c.id} className={cambio ? 'bg-fondo' : ''}>
+                  <td className="px-3 py-2 font-medium"><Link className="enlace" to={`/clientes/${c.id}`}>{c.razonSocial}</Link>{c.descuentoPorc > 0 && <span className="ml-2 text-xs text-machine">desc. {String(c.descuentoPorc).replace('.', ',')}%</span>}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right text-machine">{c.abonoMensual === null ? '—' : pesos(c.abonoMensual)}</td>
+                  <td className="px-3 py-2"><input className={`campo !w-36 ${cambio ? 'font-medium' : ''}`} type="number" step="0.01" min="0" placeholder="Sin abono" value={valorNuevo(c)} onChange={(e) => setNuevo({ ...nuevo, [c.id]: e.target.value })} aria-label={`Abono nuevo de ${c.razonSocial}`} /></td>
+                  <td className={`whitespace-nowrap px-3 py-2 text-right ${dif > 0 ? 'text-ok' : dif < 0 ? 'text-venc' : 'text-machine'}`}>{dif === null || !cambio ? '' : `${dif > 0 ? '+' : ''}${pesos(dif)} (${String(Math.round((dif / c.abonoMensual) * 1000) / 10).replace('.', ',')}%)`}</td>
+                </tr>
+              );
+            })}
+            {visibles.length === 0 && <tr><td colSpan={4} className="px-3 py-8 text-center text-machine">No hay clientes activos para mostrar.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="space-y-3 border border-regla bg-white p-4">
+        <p className="text-sm">
+          {cambios.length === 0 ? 'Sin cambios todavía.' : <>
+            <strong>{cambios.length}</strong> {cambios.length === 1 ? 'cambio' : 'cambios'} · abonos mensuales en total: {pesos(suma((c) => c.abonoMensual))} → <strong>{pesos(suma((c) => numero(c)))}</strong>
+          </>}
+        </p>
+        <label className="flex flex-wrap items-center gap-2 text-sm">
+          <input type="checkbox" checked={aplicar} onChange={(e) => setAplicar(e.target.checked)} />
+          Corregir también el honorario mensual de
+          <input type="month" className="campo !w-40" value={mes} onChange={(e) => e.target.value && setMes(e.target.value)} aria-label="Mes a corregir" />
+          <span className="text-xs text-machine">(solo si todavía no tiene cobros)</span>
+        </label>
+        {msg && <Alerta tipo={msg.ok ? 'ok' : 'error'}>{msg.texto}</Alerta>}
+        <button className="btn-primario" onClick={guardar} disabled={guardando || cambios.length === 0}>{guardando ? 'Guardando…' : `Guardar ${cambios.length || ''} ${cambios.length === 1 ? 'cambio' : 'cambios'}`}</button>
+      </div>
+    </div>
+  );
+}
+
 export default function Honorarios() {
   const [vista, setVista] = useState('mes');
   const tab = (id, texto) => (
@@ -135,9 +253,9 @@ export default function Honorarios() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="titulo-pagina">Honorarios</h1>
-        <div className="flex gap-6">{tab('mes', 'Por mes')}{tab('deudores', 'Deudores')}</div>
+        <div className="flex gap-6">{tab('mes', 'Por mes')}{tab('deudores', 'Deudores')}{tab('abonos', 'Abonos mensuales')}</div>
       </div>
-      {vista === 'mes' ? <PorMes /> : <Deudores />}
+      {vista === 'mes' ? <PorMes /> : vista === 'deudores' ? <Deudores /> : <Abonos />}
     </div>
   );
 }

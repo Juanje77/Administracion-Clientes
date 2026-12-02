@@ -2213,3 +2213,70 @@ describe('descuentos', () => {
     expect(h2.monto).toBe(47500);
   });
 });
+
+describe('cambio masivo de abonos mensuales', () => {
+  const u = {};
+  let rita3;
+
+  beforeAll(async () => {
+    const cli = async (nombre, abono, extra = {}) => {
+      let cuit; for (let n = 3055551000 + Math.floor(Math.random() * 50000); !cuit; n++) cuit = cuitDe(String(n));
+      return (await admin.post('/api/clientes').send({ razonSocial: nombre, estado: 'ACTIVO', cuit, condicionIva: 'RI', abonoMensual: abono, ...extra }).expect(201)).body.id;
+    };
+    u.a = await cli('Abono A', 100000);
+    u.b = await cli('Abono B', 50000, { descuentoPorc: 10, descuentoMotivo: 'Convenio' });
+    u.c = await cli('Abono C', 80000);
+    u.rita = (await admin.post('/api/usuarios').send({ nombre: 'Rita Abonos', email: 'ritaab@t.com', password: 'clave12345', verDinero: true }).expect(201)).body.id;
+    await admin.put(`/api/clientes/${u.a}`).send({ razonSocial: 'Abono A', estado: 'POTENCIAL', etiquetas: [], responsables: [u.rita] }).expect(200); // pasa a potencial: no figura entre los activos
+    rita3 = await login('ritaab@t.com');
+  });
+
+  it('lista los clientes activos con su abono, y exige acceso a los montos', async () => {
+    const l = (await admin.get('/api/honorarios/abonos').expect(200)).body;
+    expect(l.find((c) => c.id === u.b)).toMatchObject({ razonSocial: 'Abono B', abonoMensual: 50000, descuentoPorc: 10 });
+    expect(l.some((c) => c.id === u.a)).toBe(false); // potencial
+    const sin = await login('sindinero@t.com');
+    await sin.get('/api/honorarios/abonos').expect(403);
+    await sin.put('/api/honorarios/abonos').send({ cambios: [{ clienteId: u.b, abonoMensual: 1 }] }).expect(403);
+  });
+
+  it('cambia muchos abonos de una vez y deja constancia', async () => {
+    const r = (await admin.put('/api/honorarios/abonos').send({ cambios: [{ clienteId: u.b, abonoMensual: 55000 }, { clienteId: u.c, abonoMensual: 88000 }] }).expect(200)).body;
+    expect(r).toMatchObject({ clientes: 2, honorarios: 0 });
+    const l = (await admin.get('/api/honorarios/abonos').expect(200)).body;
+    expect([l.find((c) => c.id === u.b).abonoMensual, l.find((c) => c.id === u.c).abonoMensual]).toEqual([55000, 88000]);
+    const hist = await db.collection('abonoCambios').where('clienteId', '==', u.b).get();
+    expect(hist.docs.map((d) => [d.data().anterior, d.data().nuevo])).toEqual([[50000, 55000]]);
+    // un cambio sin diferencia no hace nada
+    expect((await admin.put('/api/honorarios/abonos').send({ cambios: [{ clienteId: u.b, abonoMensual: 55000 }] }).expect(200)).body.clientes).toBe(0);
+    await admin.put('/api/honorarios/abonos').send({ cambios: [] }).expect(400);
+    await admin.put('/api/honorarios/abonos').send({ cambios: [{ clienteId: 'no-existe', abonoMensual: 5 }] }).expect(400);
+    await admin.put('/api/honorarios/abonos').send({ cambios: [{ clienteId: u.b, abonoMensual: -5 }] }).expect(400);
+  });
+
+  it('puede corregir también el honorario del mes si todavía no se cobró (con el descuento del cliente), y omite los que ya tienen cobros', async () => {
+    await admin.post('/api/honorarios/generar').send({ periodo: '2033-01' }).expect(201);
+    const del = async (id) => (await admin.get(`/api/honorarios?clienteId=${id}`).expect(200)).body.datos.find((h) => h.periodo === '2033-01');
+    expect(await del(u.b)).toMatchObject({ montoLista: 55000, monto: 49500 }); // 55.000 menos 10 %
+    const hc = await del(u.c);
+    await admin.post(`/api/honorarios/${hc.id}/pagos`).send({ monto: 1000, enviarRecibo: false }).expect(201); // C ya tiene un cobro
+    const antes = (await admin.get('/api/dashboard?periodo=2033-01').expect(200)).body.honorarios.facturado;
+    const r = (await admin.put('/api/honorarios/abonos').send({ aplicarAlMes: '2033-01', cambios: [{ clienteId: u.b, abonoMensual: 60000 }, { clienteId: u.c, abonoMensual: 90000 }] }).expect(200)).body;
+    expect(r.clientes).toBe(2);
+    expect(r.honorarios).toBe(1);
+    expect(r.omitidos).toEqual([{ cliente: 'Abono C', motivo: 'ya tiene cobros en ese mes' }]);
+    expect(await del(u.b)).toMatchObject({ montoLista: 60000, descuento: 6000, monto: 54000, saldo: 54000 }); // sigue el descuento del 10 %
+    expect(await del(u.c)).toMatchObject({ monto: 88000 }); // el cobrado no se toca
+    // el total facturado del Inicio acompaña el cambio (+4.500)
+    expect((await admin.get('/api/dashboard?periodo=2033-01').expect(200)).body.honorarios.facturado).toBe(antes + 4500);
+  });
+
+  it('quien ve solo algunos clientes cambia solo los suyos', async () => {
+    const cuitC = (await admin.get(`/api/clientes/${u.c}`).expect(200)).body.cuit;
+    await admin.put(`/api/clientes/${u.c}`).send({ razonSocial: 'Abono C', estado: 'ACTIVO', cuit: cuitC, condicionIva: 'RI', etiquetas: [], responsables: [u.rita] }).expect(200);
+    const l = (await rita3.get('/api/honorarios/abonos').expect(200)).body;
+    expect(l.map((c) => c.id)).toEqual([u.c]);
+    await rita3.put('/api/honorarios/abonos').send({ cambios: [{ clienteId: u.c, abonoMensual: 91000 }] }).expect(200);
+    await rita3.put('/api/honorarios/abonos').send({ cambios: [{ clienteId: u.b, abonoMensual: 1 }] }).expect(400);
+  });
+});
