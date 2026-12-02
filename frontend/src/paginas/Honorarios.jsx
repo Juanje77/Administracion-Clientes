@@ -126,6 +126,12 @@ function Deudores() {
   );
 }
 
+const mesSiguiente = () => {
+  const [a, m] = mesActual().split('-').map(Number);
+  const d = new Date(Date.UTC(a, m, 1)); // m ya es el mes siguiente (0-based)
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+};
+
 // Cambiar los abonos mensuales de muchos clientes de una vez: un aumento en % para todos (con redondeo) y/o ajustes uno por uno.
 function Abonos() {
   const [lista, setLista] = useState(null);
@@ -134,7 +140,7 @@ function Abonos() {
   const [pct, setPct] = useState('');
   const [redondeo, setRedondeo] = useState('1000');
   const [aplicar, setAplicar] = useState(true);
-  const [mes, setMes] = useState(mesActual());
+  const [mes, setMes] = useState(mesSiguiente()); // los cambios rigen desde el mes siguiente: el del mes en curso no se toca
   const [msg, setMsg] = useState(null);
   const [guardando, setGuardando] = useState(false);
 
@@ -169,7 +175,7 @@ function Abonos() {
     try {
       const r = await api('/honorarios/abonos', { metodo: 'PUT', cuerpo: { cambios: cambios.map((c) => ({ clienteId: c.id, abonoMensual: numero(c) })), aplicarAlMes: aplicar ? mes : undefined } });
       const partes = [`Listo: se cambió el abono de ${r.clientes} ${r.clientes === 1 ? 'cliente' : 'clientes'}.`];
-      if (aplicar) partes.push(`Se corrigió el honorario de ${mes} en ${r.honorarios}.`);
+      if (aplicar) partes.push(r.honorarios > 0 ? `Se corrigió el honorario de ${mes} en ${r.honorarios}.` : `Los honorarios de ${mes} se generarán con el abono nuevo.`);
       if (r.omitidos?.length) partes.push(`No se tocó el de ${mes} en: ${r.omitidos.map((o) => `${o.cliente} (${o.motivo})`).join('; ')}.`);
       setMsg({ ok: true, texto: partes.join(' ') });
       await cargar();
@@ -180,7 +186,7 @@ function Abonos() {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-machine">Cambiá el abono mensual de varios clientes juntos. Los honorarios que se generen desde ahora usan el abono nuevo (con el descuento fijo de cada cliente).</p>
+      <p className="text-sm text-machine">Cambiá el abono mensual de varios clientes juntos. Los honorarios que se generen desde ahora usan el abono nuevo (con el descuento fijo de cada cliente); los ya generados de este mes no cambian, salvo que elijas el mes abajo.</p>
 
       <div className="space-y-3 border border-regla bg-white p-4">
         <p className="text-sm font-medium">Aumentar todos los abonos del listado</p>
@@ -233,9 +239,9 @@ function Abonos() {
         </p>
         <label className="flex flex-wrap items-center gap-2 text-sm">
           <input type="checkbox" checked={aplicar} onChange={(e) => setAplicar(e.target.checked)} />
-          Corregir también el honorario mensual de
+          Si ya está generado, corregir el honorario mensual de
           <input type="month" className="campo !w-40" value={mes} onChange={(e) => e.target.value && setMes(e.target.value)} aria-label="Mes a corregir" />
-          <span className="text-xs text-machine">(solo si todavía no tiene cobros)</span>
+          <span className="text-xs text-machine">(por defecto el mes siguiente; solo si todavía no tiene cobros. Si todavía no se generó, se generará con el abono nuevo)</span>
         </label>
         {msg && <Alerta tipo={msg.ok ? 'ok' : 'error'}>{msg.texto}</Alerta>}
         <button className="btn-primario" onClick={guardar} disabled={guardando || cambios.length === 0}>{guardando ? 'Guardando…' : `Guardar ${cambios.length || ''} ${cambios.length === 1 ? 'cambio' : 'cambios'}`}</button>
