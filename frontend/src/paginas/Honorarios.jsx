@@ -240,7 +240,7 @@ function Abonos() {
         <label className="flex flex-wrap items-center gap-2 text-sm">
           <input type="checkbox" checked={aplicar} onChange={(e) => setAplicar(e.target.checked)} />
           Si ya está generado, corregir el honorario mensual de
-          <input type="month" className="campo !w-40" value={mes} onChange={(e) => e.target.value && setMes(e.target.value)} aria-label="Mes a corregir" />
+          <input type="month" className="campo !w-40" min={mesActual()} value={mes} onChange={(e) => e.target.value && setMes(e.target.value)} aria-label="Mes a corregir" />
           <span className="text-xs text-machine">(por defecto el mes siguiente; solo si todavía no tiene cobros. Si todavía no se generó, se generará con el abono nuevo)</span>
         </label>
         {msg && <Alerta tipo={msg.ok ? 'ok' : 'error'}>{msg.texto}</Alerta>}

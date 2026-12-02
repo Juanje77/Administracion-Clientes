@@ -11,7 +11,7 @@ const pagoDatos = require('../servicios/pago');
 const mora = require('../servicios/mora');
 const { abonosSchema, honorarioSchema, honorarioCambiosSchema, pagoSchema, datosPagoSchema, moraSchema } = require('../validacion');
 const { hoy, mapaClientes } = require('../util');
-const { conDescuento, honorarios, consultar, deudores, conEstado, redondear } = require('../servicios/honorarios');
+const { conDescuento, honorarios, consultar, deudores, conEstado, redondear, mesActual } = require('../servicios/honorarios');
 const { enviarRecibo } = require('../servicios/recibos');
 const { sumarFacturado, sumarCobrado, borrarHonorarios } = require('../servicios/resumenes');
 
@@ -53,6 +53,7 @@ router.get('/abonos', async (req, res) => {
 router.put('/abonos', async (req, res) => {
   const r = abonosSchema.safeParse(req.body);
   if (!r.success) return res.status(400).json({ error: 'Datos inválidos', detalles: r.error.flatten().fieldErrors });
+  if (r.data.aplicarAlMes && r.data.aplicarAlMes < mesActual()) return res.status(400).json({ error: 'No se pueden corregir honorarios de meses anteriores: quedan como estaban.' });
   const visibles = new Map((await clientesVisibles(req.usuario)).map((c) => [c.id, c]));
   const invalidos = r.data.cambios.filter((c) => !visibles.has(c.clienteId));
   if (invalidos.length) return res.status(400).json({ error: 'Hay clientes que no existen o no podés ver' });
