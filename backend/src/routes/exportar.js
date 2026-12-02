@@ -12,6 +12,7 @@ const { z } = require('zod');
 const { db } = require('../db');
 const P = require('../correo/plantillas');
 const pagoDatos = require('../servicios/pago');
+const mora = require('../servicios/mora');
 const { cuentaCorriente } = require('../servicios/cuentaCorriente');
 const { aPdf: cuentaPdf } = require('../exportar/cuentaCorriente');
 
@@ -92,11 +93,12 @@ async function armarCuentaCorriente(req, desdeTexto, individual = false) {
   const desde = /^\d{4}-\d{2}-\d{2}$/.test(String(desdeTexto || '')) ? String(desdeTexto) : null;
   const pagados = individual ? [] : visibles.filter((c) => c.pagadorId === cliente.id).sort((a, b) => a.razonSocial.localeCompare(b.razonSocial, 'es'));
   const conjunta = pagados.length > 0;
-  const incluidos = [cliente, ...pagados].map((c) => ({ id: c.id, razonSocial: c.razonSocial }));
-  const [cc, pago] = await Promise.all([cuentaCorriente(conjunta ? incluidos : [incluidos[0]], { desde }), pagoDatos.leer()]);
+  const incluidos = [cliente, ...pagados].map((c) => ({ id: c.id, razonSocial: c.razonSocial, sinInteres: Boolean(c.sinInteres) }));
+  const [moraCfg, pago] = await Promise.all([mora.leer(), pagoDatos.leer()]);
+  const cc = await cuentaCorriente(conjunta ? incluidos : [incluidos[0]], { desde, mora: moraCfg });
   const pdf = await cuentaPdf({ estudio: correo.estudio(), cliente, emitida: hoy(), desde, pago, conjunta, ...cc });
   const nombre = cliente.razonSocial.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'cliente';
-  return { cliente, pdf, saldo: cc.saldo, conjunta, incluidos, archivo: `cuenta-corriente${conjunta ? '-conjunta' : ''}-${nombre}-${hoy()}.pdf` };
+  return { cliente, pdf, saldo: cc.saldoTotal, conjunta, incluidos, archivo: `cuenta-corriente${conjunta ? '-conjunta' : ''}-${nombre}-${hoy()}.pdf` };
 }
 
 router.get('/cuenta-corriente/:clienteId.pdf', requiereDinero, async (req, res) => {

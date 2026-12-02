@@ -7,7 +7,7 @@ import { SelectorCliente } from '../componentes/Tareas';
 
 const VACIO = {
   razonSocial: '', cuit: '', email: '', telefono: '', direccion: '', ciudad: '', notas: '',
-  estado: 'POTENCIAL', pagadorId: '', responsables: [], tipoPersona: '', cierreMes: '', condicionIva: '', regimen: '', etiquetas: '', obligaciones: [], abonoMensual: '', descuentoPorc: '', descuentoMonto: '', descuentoMotivo: '', recordatorios: true,
+  estado: 'POTENCIAL', pagadorId: '', responsables: [], tipoPersona: '', cierreMes: '', condicionIva: '', regimen: '', etiquetas: '', obligaciones: [], abonoMensual: '', descuentoPorc: '', descuentoMonto: '', descuentoMotivo: '', sinInteres: false, recordatorios: true,
 };
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const CONDICIONES_IVA = ['Responsable Inscripto', 'Monotributista', 'Exento', 'Consumidor Final', 'No Responsable'];
@@ -47,6 +47,7 @@ export default function ClienteForm() {
         ...VACIO,
         ...Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v ?? ''])),
         etiquetas: c.etiquetas.map((t) => t.nombre).join(', '),
+        sinInteres: Boolean(c.sinInteres),
       });
       setPagador(c.pagador ? { id: c.pagador.id, nombre: c.pagador.razonSocial } : null);
       setPaga(c.paga || []);
@@ -148,6 +149,10 @@ export default function ClienteForm() {
               <input className="campo" maxLength={120} placeholder="Ej. Pago por varios clientes" value={f.descuentoMotivo} onChange={set('descuentoMotivo')} />
             </Campo>
           )}
+          <label className="flex items-start gap-2 text-sm sm:col-span-2">
+            <input type="checkbox" className="mt-0.5" checked={Boolean(f.sinInteres)} onChange={(e) => setF({ ...f, sinInteres: e.target.checked })} />
+            <span>No cobrarle interés por mora <span className="text-machine">(exceptuado)</span></span>
+          </label>
           </>
         )}
         <Campo etiqueta="Régimen (Ganancias, IIBB, etc.)">

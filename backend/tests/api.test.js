@@ -2280,3 +2280,86 @@ describe('cambio masivo de abonos mensuales', () => {
     await rita3.put('/api/honorarios/abonos').send({ cambios: [{ clienteId: u.b, abonoMensual: 1 }] }).expect(400);
   });
 });
+
+describe('interés por mora', () => {
+  const correo = require('../src/correo/transporte');
+  const { mesActual } = require('../src/servicios/honorarios');
+  const { interesDe, mesesDeAtraso } = require('../src/servicios/mora');
+  const atras = (n) => { const [a, m] = mesActual().split('-').map(Number); const t = a * 12 + (m - 1) - n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`; };
+  const enviados = [];
+  const u = {};
+  let noAdmin;
+
+  beforeAll(async () => {
+    correo.usarTransporteDePrueba({ sendMail: async (m) => { enviados.push(m); } });
+    process.env.SMTP_USER = 'estudio@gmail.test';
+    const cli = async (nombre, extra = {}) => (await admin.post('/api/clientes').send({ razonSocial: nombre, email: `${Math.random().toString(36).slice(2)}@mora.test`, estado: 'POTENCIAL', ...extra }).expect(201)).body.id;
+    u.a = await cli('Mora A');
+    u.exento = await cli('Mora Exento', { sinInteres: true });
+    for (const c of [u.a, u.exento]) {
+      await admin.post('/api/honorarios').send({ clienteId: c, periodo: atras(2), concepto: 'Honorarios', monto: 10000 }).expect(201); // 2 meses de atraso
+      await admin.post('/api/honorarios').send({ clienteId: c, periodo: mesActual(), concepto: 'Honorarios', monto: 5000 }).expect(201); // del mes: sin interés
+    }
+    noAdmin = await login('sindinero@t.com');
+    await admin.put('/api/honorarios/mora').send({ activo: true, tasa: 3 }).expect(200);
+  });
+  afterAll(() => correo.usarTransporteDePrueba(null));
+
+  it('interés simple por cada mes de atraso sobre el saldo impago; el mes en curso no suma', () => {
+    const mora = { activo: true, tasa: 3 };
+    expect(mesesDeAtraso('2026-10', '2026-12')).toBe(2);
+    expect(mesesDeAtraso('2026-12', '2026-12')).toBe(0);
+    expect(interesDe({ periodo: '2026-10', saldo: 10000 }, mora, '2026-12')).toEqual({ meses: 2, interes: 600 });
+    expect(interesDe({ periodo: '2026-11', saldo: 10000 }, mora, '2026-12').interes).toBe(300);
+    expect(interesDe({ periodo: '2026-12', saldo: 10000 }, mora, '2026-12').interes).toBe(0);
+    expect(interesDe({ periodo: '2026-10', saldo: 0 }, mora, '2026-12').interes).toBe(0); // pagado: no hay interés
+    expect(interesDe({ periodo: '2026-10', saldo: 10000 }, { activo: true, tasa: 0 }, '2026-12').interes).toBe(0);
+    expect(interesDe({ periodo: '2026-10', saldo: 10000 }, { activo: false, tasa: 3 }, '2026-12').interes).toBe(0);
+  });
+
+  it('la tasa se configura en un solo lugar: la ve quien tiene acceso a los montos y solo la cambia un administrador', async () => {
+    expect((await admin.get('/api/honorarios/mora').expect(200)).body).toEqual({ activo: true, tasa: 3 });
+    await noAdmin.get('/api/honorarios/mora').expect(403);
+    await admin.put('/api/honorarios/mora').send({ activo: true, tasa: 150 }).expect(400);
+    await admin.put('/api/honorarios/mora').send({ activo: true, tasa: -1 }).expect(400);
+  });
+
+  it('el saldo que se manda al cliente suma los intereses; el exceptuado y el honorario no se tocan', async () => {
+    enviados.length = 0;
+    await admin.post(`/api/exportar/cuenta-corriente/${u.a}/enviar`).send({}).expect(200);
+    // 10.000 (2 meses atrasado) + 5.000 (mes en curso) + 3% × 2 meses sobre 10.000 = 15.600
+    expect(enviados[0].text).toMatch(/Saldo a pagar: .*15\.600,00/);
+    expect(enviados[0].attachments.find((a) => a.contentType === 'application/pdf').content.subarray(0, 5).toString()).toBe('%PDF-');
+    await admin.post(`/api/exportar/cuenta-corriente/${u.exento}/enviar`).send({}).expect(200);
+    expect(enviados[1].text).toMatch(/Saldo a pagar: .*15\.000,00/);
+    const hs = (await admin.get(`/api/honorarios?clienteId=${u.a}`).expect(200)).body.datos;
+    expect(hs.map((h) => h.monto).sort()).toEqual([10000, 5000]); // los honorarios no cambian
+  });
+
+  it('con otra tasa o desactivado, cambia el saldo; el PDF sale igual', async () => {
+    await admin.put('/api/honorarios/mora').send({ activo: true, tasa: 5 }).expect(200);
+    enviados.length = 0;
+    await admin.post(`/api/exportar/cuenta-corriente/${u.a}/enviar`).send({}).expect(200);
+    expect(enviados[0].text).toMatch(/16\.000,00/); // 15.000 + 5% × 2 × 10.000
+    await admin.put('/api/honorarios/mora').send({ activo: false, tasa: 5 }).expect(200);
+    await admin.post(`/api/exportar/cuenta-corriente/${u.a}/enviar`).send({}).expect(200);
+    expect(enviados[1].text).toMatch(/15\.000,00/);
+    await admin.put('/api/honorarios/mora').send({ activo: true, tasa: 3 }).expect(200);
+    await admin.get(`/api/exportar/cuenta-corriente/${u.a}.pdf`).expect(200);
+  });
+
+  it('al pagar, el interés desaparece', async () => {
+    const h = (await admin.get(`/api/honorarios?clienteId=${u.a}`).expect(200)).body.datos.find((x) => x.periodo === atras(2));
+    await admin.post(`/api/honorarios/${h.id}/pagos`).send({ monto: 10000, fecha: `${mesActual()}-01`, medio: 'EFECTIVO' }).expect(201);
+    enviados.length = 0;
+    await admin.post(`/api/exportar/cuenta-corriente/${u.a}/enviar`).send({}).expect(200);
+    expect(enviados[0].text).toMatch(/Saldo a pagar: .*5\.000,00/);
+  });
+
+  it('quien no ve montos no puede marcar a un cliente como exceptuado', async () => {
+    const r = await noAdmin.put(`/api/clientes/${u.a}`).send({ razonSocial: 'Mora A', estado: 'POTENCIAL', etiquetas: [], sinInteres: true });
+    expect(r.status).not.toBe(500);
+    const c = (await admin.get(`/api/clientes/${u.a}`).expect(200)).body;
+    expect(Boolean(c.sinInteres)).toBe(false);
+  });
+});

@@ -23,7 +23,7 @@ function ajustar(doc, texto, ancho) {
 }
 
 // { estudio, cliente: { razonSocial, cuit }, emitida: 'AAAA-MM-DD', desde, filas, saldo, totales, pago: datos de pago del estudio }
-function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago, porCliente = [], conjunta = false }) {
+function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago, porCliente = [], conjunta = false, intereses = null, saldoTotal = null }) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 40, bufferPages: true, info: { Title: `Cuenta corriente - ${cliente.razonSocial}`, Author: estudio } });
     const partes = [];
@@ -44,13 +44,16 @@ function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago, p
     if (conjunta) doc.text(`Incluye a: ${porCliente.map((c) => c.razonSocial).join(', ')}`, 40, doc.y + 2, { width: ancho });
     doc.text(`Emitida el ${fecha(emitida)}${desde ? ` · movimientos desde el ${fecha(desde)}` : ''}`, 40, doc.y + 2);
 
+    const aPagar = saldoTotal ?? saldo;
+    const conInteres = Boolean(intereses && intereses.total > 0);
     // Saldo destacado
     const yCaja = doc.y + 14;
-    const debe = saldo > 0;
+    const debe = aPagar > 0;
     doc.rect(40, yCaja, ancho, 52).lineWidth(1).strokeColor(LINEA).stroke();
-    doc.fillColor(TENUE).font('Helvetica').fontSize(9).text(debe ? 'SALDO A PAGAR' : saldo < 0 ? 'SALDO A FAVOR' : 'SALDO', 52, yCaja + 9, { lineBreak: false });
-    doc.fillColor(debe ? ROJO : saldo < 0 ? VERDE : AZUL).font('Helvetica-Bold').fontSize(22).text(dinero.format(Math.abs(saldo)), 52, yCaja + 22, { lineBreak: false });
-    if (!debe && saldo === 0) doc.fillColor(VERDE).font('Helvetica-Bold').fontSize(11).text('Sin deuda al día de hoy', 0, yCaja + 24, { width: ancho + 28, align: 'right', lineBreak: false });
+    doc.fillColor(TENUE).font('Helvetica').fontSize(9).text(debe ? 'SALDO A PAGAR' : aPagar < 0 ? 'SALDO A FAVOR' : 'SALDO', 52, yCaja + 9, { lineBreak: false });
+    doc.fillColor(debe ? ROJO : aPagar < 0 ? VERDE : AZUL).font('Helvetica-Bold').fontSize(22).text(dinero.format(Math.abs(aPagar)), 52, yCaja + 22, { lineBreak: false });
+    if (conInteres) doc.fillColor(TENUE).font('Helvetica').fontSize(9).text(`Incluye ${dinero.format(intereses.total)} de intereses por mora`, 0, yCaja + 28, { width: ancho + 28, align: 'right', lineBreak: false });
+    if (!debe && aPagar === 0) doc.fillColor(VERDE).font('Helvetica-Bold').fontSize(11).text('Sin deuda al día de hoy', 0, yCaja + 24, { width: ancho + 28, align: 'right', lineBreak: false });
 
     // Tabla
     const cols = conjunta
@@ -82,6 +85,29 @@ function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago, p
     }
     y += 30;
 
+    // Intereses por mora: honorarios de meses anteriores sin cobrar
+    if (conInteres) {
+      const alto = 40 + intereses.items.length * 15;
+      if (y > doc.page.height - alto - 50) { doc.addPage(); y = 50; }
+      doc.fillColor(ROJO).font('Helvetica-Bold').fontSize(10).text(`INTERESES POR MORA (${String(intereses.tasa).replace('.', ',')}% mensual sobre saldos impagos)`, 40, y, { lineBreak: false });
+      y += 18;
+      intereses.items.forEach((it) => {
+        if (y > doc.page.height - 70) { doc.addPage(); y = 50; }
+        const det = `${conjunta ? `${it.cliente} · ` : ''}${it.concepto} ${it.periodo} · saldo ${dinero.format(it.saldo)} · ${it.meses} ${it.meses === 1 ? 'mes' : 'meses'}`;
+        doc.fillColor('#14202e').font('Helvetica').fontSize(8.5).text(ajustar(doc, det, ancho - 100), 44, y, { width: ancho - 100, lineBreak: false });
+        doc.font('Helvetica-Bold').text(dinero.format(it.interes), 40 + ancho - 96, y, { width: 92, align: 'right', lineBreak: false });
+        y += 15;
+      });
+      doc.moveTo(40, y).lineTo(40 + ancho, y).strokeColor(LINEA).lineWidth(0.5).stroke();
+      y += 5;
+      doc.fillColor('#14202e').font('Helvetica-Bold').fontSize(9.5).text('Total intereses', 44, y, { lineBreak: false });
+      doc.text(dinero.format(intereses.total), 40 + ancho - 96, y, { width: 92, align: 'right', lineBreak: false });
+      y += 16;
+      doc.fillColor(ROJO).fontSize(10.5).text('SALDO A PAGAR (con intereses)', 44, y, { lineBreak: false });
+      doc.text(dinero.format(aPagar), 40 + ancho - 130, y, { width: 126, align: 'right', lineBreak: false });
+      y += 30;
+    }
+
     // Resumen por cliente (cuenta conjunta)
     if (conjunta) {
       if (y > doc.page.height - 60 - porCliente.length * 16) { doc.addPage(); y = 50; }
@@ -89,7 +115,7 @@ function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago, p
       y += 18;
       porCliente.forEach((c) => {
         doc.fillColor('#14202e').font('Helvetica').fontSize(9.5).text(c.razonSocial, 44, y, { width: ancho - 160, lineBreak: false, ellipsis: true });
-        doc.fillColor(c.saldo > 0 ? ROJO : c.saldo < 0 ? VERDE : '#14202e').font('Helvetica-Bold').text(dinero.format(c.saldo), 40 + ancho - 150, y, { width: 146, align: 'right', lineBreak: false });
+        doc.fillColor(c.saldo + (c.interes || 0) > 0 ? ROJO : c.saldo < 0 ? VERDE : '#14202e').font('Helvetica-Bold').text(dinero.format(c.saldo + (c.interes || 0)), 40 + ancho - 150, y, { width: 146, align: 'right', lineBreak: false });
         y += 16;
       });
       y += 14;

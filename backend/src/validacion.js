@@ -44,6 +44,8 @@ const clienteSchema = z
     descuentoPorc: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number().min(0).max(100).nullable()).optional(),
     descuentoMonto: z.preprocess((v) => (v === '' || v === undefined ? null : v), z.coerce.number().min(0).max(1e9).nullable()).optional(), // o un monto fijo en pesos (si están los dos, manda el monto)
     descuentoMotivo: opcional(z.string().trim().max(120)),
+    // Exceptuado del interés por mora
+    sinInteres: z.boolean().optional(),
     // Otro cliente que paga los honorarios de este (ej. una familia o un grupo de empresas). Vacío = paga él mismo.
     pagadorId: z.preprocess((v) => (v === '' ? null : v), z.string().min(1).nullable()).optional(),
     // Personas que pueden ver este cliente (solo lo define un administrador).
@@ -206,6 +208,12 @@ const datosPagoSchema = z.object({
   nota: z.string().trim().max(400).default(''),
 });
 
+// Interés por mora (% por mes de atraso)
+const moraSchema = z.object({
+  activo: z.boolean(),
+  tasa: z.coerce.number().min(0).max(100),
+});
+
 const passwordSchema = z.object({
   actual: z.string().min(1, 'Ingresa tu contraseña actual'),
   nueva: z.string().min(8, 'Mínimo 8 caracteres'),
@@ -214,5 +222,5 @@ const passwordSchema = z.object({
 module.exports = {
   cuitValido, clienteSchema, interaccionSchema, usuarioSchema, usuarioCambiosSchema,
   tareaSchema, tareaCambiosSchema, vencimientoSchema, calendarioSchema, passwordSchema, periodo,
-  honorarioSchema, honorarioCambiosSchema, abonosSchema, pagoSchema, pagoSueldoSchema, clavesSchema, datosPagoSchema, CATEGORIAS_DOC, avisosConfigSchema,
+  honorarioSchema, honorarioCambiosSchema, abonosSchema, pagoSchema, pagoSueldoSchema, clavesSchema, datosPagoSchema, moraSchema, CATEGORIAS_DOC, avisosConfigSchema,
 };

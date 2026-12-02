@@ -8,7 +8,8 @@ const { requiereAdmin } = require('../middleware/auth');
 const { idsVisibles, puedeVerCliente, exigirCliente, clientesVisibles } = require('../servicios/acceso');
 const { invalidar } = require('../cache');
 const pagoDatos = require('../servicios/pago');
-const { abonosSchema, honorarioSchema, honorarioCambiosSchema, pagoSchema, datosPagoSchema } = require('../validacion');
+const mora = require('../servicios/mora');
+const { abonosSchema, honorarioSchema, honorarioCambiosSchema, pagoSchema, datosPagoSchema, moraSchema } = require('../validacion');
 const { hoy, mapaClientes } = require('../util');
 const { conDescuento, honorarios, consultar, deudores, conEstado, redondear } = require('../servicios/honorarios');
 const { enviarRecibo } = require('../servicios/recibos');
@@ -29,6 +30,14 @@ router.put('/datos-pago', requiereAdmin, async (req, res) => {
   const r = datosPagoSchema.safeParse(req.body);
   if (!r.success) return res.status(400).json({ error: 'Datos inválidos', detalles: r.error.flatten().fieldErrors });
   res.json(await pagoDatos.guardar(r.data));
+});
+
+// Interés por mora (% por mes de atraso): lo ve quien tiene acceso a los montos; solo un administrador lo cambia.
+router.get('/mora', async (_req, res) => res.json(await mora.leer()));
+router.put('/mora', requiereAdmin, async (req, res) => {
+  const r = moraSchema.safeParse(req.body);
+  if (!r.success) return res.status(400).json({ error: 'Datos inválidos', detalles: r.error.flatten().fieldErrors });
+  res.json(await mora.guardar(r.data));
 });
 
 // ---- Abonos mensuales: ver y cambiar el abono de muchos clientes de una vez ----

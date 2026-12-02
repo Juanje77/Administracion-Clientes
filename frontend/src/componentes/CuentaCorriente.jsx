@@ -43,6 +43,38 @@ function DatosPago({ alCambiar }) {
   );
 }
 
+// Interés por mora (% por mes de atraso sobre los honorarios de meses anteriores sin cobrar). Lo cambia un administrador.
+function InteresMora() {
+  const { usuario } = useAuth();
+  const [m, setM] = useState(null);
+  const [editando, setEditando] = useState(false);
+  const [f, setF] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => { api('/honorarios/mora').then(setM).catch(() => {}); }, []);
+  if (!m) return null;
+  async function guardar(e) {
+    e.preventDefault(); setError('');
+    try { setM(await api('/honorarios/mora', { metodo: 'PUT', cuerpo: { activo: f.activo, tasa: Number(f.tasa) || 0 } })); setEditando(false); } catch (ex) { setError(Object.values(ex.detalles || {}).flat()[0] || ex.message); }
+  }
+  const tasa = String(m.tasa).replace('.', ',');
+  return (
+    <div className="text-xs">
+      <p className="text-machine">Interés por mora: <strong className="text-figure">{m.activo && m.tasa > 0 ? `${tasa}% por cada mes de atraso (se suma al saldo del PDF)` : 'desactivado'}</strong></p>
+      {usuario.rol === 'ADMIN' && !editando && <button className="py-1 enlace" onClick={() => { setF({ activo: m.activo, tasa: m.tasa }); setEditando(true); }}>Cambiar el interés</button>}
+      {editando && (
+        <form onSubmit={guardar} className="mt-2 space-y-3 border border-regla bg-white p-3">
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.activo} onChange={(e) => setF({ ...f, activo: e.target.checked })} /> Cobrar interés por mora</label>
+          <label className="block"><span className="etiqueta-label">Tasa (% por cada mes de atraso)</span>
+            <input type="number" step="0.1" min="0" max="100" className="campo !w-32" value={f.tasa} onChange={(e) => setF({ ...f, tasa: e.target.value })} /></label>
+          <p className="text-machine">Interés simple sobre el saldo impago de cada honorario de meses anteriores. Se calcula solo y deja de crecer cuando el cliente paga. Para exceptuar a un cliente, tildalo en su ficha.</p>
+          {error && <Alerta tipo="error">{error}</Alerta>}
+          <div className="flex gap-2"><button className="btn-primario btn-sm">Guardar</button><button type="button" className="btn-sec btn-sm" onClick={() => setEditando(false)}>Cancelar</button></div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 // Cuenta corriente del cliente en PDF: descargar o mandar por WhatsApp (en el celular se abre el menú de compartir
 // y se elige WhatsApp y el contacto; en la computadora se descarga el PDF y se abre WhatsApp Web para adjuntarlo).
 export default function CuentaCorriente({ clienteId, clienteNombre, clienteEmail, paga = [] }) {
@@ -132,6 +164,7 @@ export default function CuentaCorriente({ clienteId, clienteNombre, clienteEmail
       )}
       {aviso && <Alerta tipo={aviso.ok ? 'ok' : 'error'}>{aviso.t}</Alerta>}
       <DatosPago alCambiar={() => {}} />
+      <InteresMora />
     </div>
   );
 }
