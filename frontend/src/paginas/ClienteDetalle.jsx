@@ -7,6 +7,7 @@ import Estado from '../componentes/Estado';
 import TareasCliente from '../componentes/TareasCliente';
 import VencimientosCliente from '../componentes/VencimientosCliente';
 import HonorariosCliente from '../componentes/HonorariosCliente';
+import DeudaFiscal from '../componentes/DeudaFiscal';
 import DocumentosCliente from '../componentes/DocumentosCliente';
 import Alerta from '../componentes/Alerta';
 
@@ -106,6 +107,7 @@ export default function ClienteDetalle() {
       </section>
 
       {usuario.verDinero && <HonorariosCliente clienteId={id} clienteNombre={c.razonSocial} clienteEmail={c.email} paga={c.paga} abonoMensual={c.abonoMensual} descuentoPorc={c.descuentoPorc} descuentoMonto={c.descuentoMonto} descuentoMotivo={c.descuentoMotivo} />}
+      <DeudaFiscal clienteId={id} />
       <DocumentosCliente clienteId={id} />
       <TareasCliente clienteId={id} clienteNombre={c.razonSocial} />
       <VencimientosCliente clienteId={id} />

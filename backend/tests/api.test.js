@@ -2389,3 +2389,65 @@ describe('interés por mora dentro de la cuenta corriente', () => {
     expect(cc.porCliente[0].saldo).toBe(10900);
   });
 });
+
+describe('informe de deuda del contribuyente', () => {
+  const u = {};
+  const pdf = (res, cb) => { const d = []; res.on('data', (x) => d.push(x)); res.on('end', () => cb(null, Buffer.concat(d))); };
+  const datos = {
+    fecha: '2026-11-27',
+    arca: [
+      { impuesto: 'IVA', periodo: '09/2026', vencimiento: '2026-10-20', capital: 10000, intereses: 500 },
+      { impuesto: 'IVA', periodo: '10/2026', vencimiento: '2026-11-20', capital: 20000, intereses: 300 },
+      { impuesto: 'Autónomos', periodo: '10/2026', vencimiento: '2026-11-10', capital: 5000, intereses: 0 },
+    ],
+    planCuotas: [{ plan: '123', tipo: 'Plan de pagos', cuota: '3', vencimiento: '2026-11-16', importe: 4000 }],
+    planes: [{ plan: '123', tipo: 'Plan de pagos', saldo: 90000 }],
+    rentas: [
+      { rubro: 'Impuesto a los vehículos', objeto: 'AB123CD', cuota: '2026/5', vencimiento: '2026-10-15', total: 3000 },
+      { rubro: 'Impuesto a los vehículos', objeto: 'AB123CD', cuota: '2026/6', vencimiento: '2026-12-15', total: 3100 }, // por vencer
+      { rubro: 'Impuesto inmobiliario', objeto: '99-1', cuota: '2026/5', vencimiento: '2026-11-27', total: 2000 }, // vence hoy: por vencer
+    ],
+    proximos: [{ fecha: '2026-12-10', detalle: 'IVA (11/2026)', importe: null }],
+    noConsultado: [],
+  };
+
+  beforeAll(async () => {
+    u.c = (await admin.post('/api/clientes').send({ razonSocial: 'Deuda Fiscal SA', estado: 'POTENCIAL' }).expect(201)).body.id;
+  });
+
+  it('sin datos cargados no hay informe', async () => {
+    const g = (await admin.get(`/api/deuda/${u.c}`).expect(200)).body;
+    expect(g.resumen.general).toBe(0);
+    await admin.get(`/api/deuda/${u.c}/informe.pdf`).expect(404);
+  });
+
+  it('suma lo vencido por organismo, deja lo que vence hoy o después en "lo que viene" y no suma los planes informativos', async () => {
+    const r = (await admin.put(`/api/deuda/${u.c}`).send(datos).expect(200)).body.resumen;
+    expect(r.arca).toBe(10500 + 20300 + 5000 + 4000);
+    expect(r.rentas).toBe(3000);
+    expect(r.general).toBe(10500 + 20300 + 5000 + 4000 + 3000);
+    expect(r.por_vencer).toBe(3100 + 2000);
+    expect(r.saldo_planes).toBe(90000);
+  });
+
+  it('genera el PDF y el Excel', async () => {
+    const p = await admin.get(`/api/deuda/${u.c}/informe.pdf`).buffer(true).parse(pdf).expect(200);
+    expect(p.body.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(p.headers['content-disposition']).toMatch(/Deuda Deuda Fiscal SA 2026-11-27\.pdf/);
+    const x = await admin.get(`/api/deuda/${u.c}/informe.xlsx`).buffer(true).parse(pdf).expect(200);
+    expect(x.body.subarray(0, 2).toString()).toBe('PK');
+  });
+
+  it('con una fuente no consultada el total queda marcado como parcial y el PDF sale igual', async () => {
+    const d = { ...datos, rentas: [], noConsultado: [{ fuente: 'Rentas La Pampa', motivo: 'no tiene clave cargada' }] };
+    expect((await admin.put(`/api/deuda/${u.c}`).send(d).expect(200)).body.resumen.rentas).toBe(0);
+    await admin.get(`/api/deuda/${u.c}/informe.pdf`).buffer(true).parse(pdf).expect(200);
+  });
+
+  it('valida los datos y exige poder ver al cliente', async () => {
+    await admin.put(`/api/deuda/${u.c}`).send({ ...datos, fecha: 'ayer' }).expect(400);
+    await admin.put(`/api/deuda/${u.c}`).send({ ...datos, arca: [{ impuesto: 'IVA', periodo: '1', capital: -5 }] }).expect(400);
+    await admin.get('/api/deuda/no-existe').expect(404);
+    await request(app).get(`/api/deuda/${u.c}`).expect(401);
+  });
+});

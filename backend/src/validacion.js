@@ -214,6 +214,27 @@ const moraSchema = z.object({
   tasa: z.coerce.number().min(0).max(100),
 });
 
+// Informe de deuda del contribuyente (ARCA + Rentas), cargado a mano o por el bot de consulta
+const fechaIso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (AAAA-MM-DD)');
+const fechaOpc = z.preprocess((v) => (v === '' || v === undefined ? null : v), fechaIso.nullable());
+const importeDeuda = z.coerce.number().min(0).max(1e12);
+const texto = (max = 120) => z.string().trim().max(max).default('');
+const deudaSchema = z.object({
+  fecha: fechaIso,
+  // deuda de ARCA (Cuentas Tributarias, Monotributo / Autónomos): una fila por impuesto y período
+  arca: z.array(z.object({ impuesto: texto(), periodo: texto(40), vencimiento: fechaOpc.optional(), capital: importeDeuda.default(0), intereses: importeDeuda.default(0) })).max(500).default([]),
+  // cuotas vencidas de los planes de Mis Facilidades
+  planCuotas: z.array(z.object({ plan: texto(40), tipo: texto(), cuota: texto(20), vencimiento: fechaOpc.optional(), importe: importeDeuda.default(0) })).max(500).default([]),
+  // saldo restante (informativo) de cada plan vigente
+  planes: z.array(z.object({ plan: texto(40), tipo: texto(), saldo: importeDeuda.default(0) })).max(100).default([]),
+  // Rentas La Pampa: una fila por cuota; si el vencimiento ya pasó es deuda vencida, si no, "lo que viene"
+  rentas: z.array(z.object({ rubro: texto(), objeto: texto(60), cuota: texto(40), vencimiento: fechaOpc.optional(), total: importeDeuda.default(0) })).max(1000).default([]),
+  // otros vencimientos próximos que no salen de las tablas de arriba (ARCA)
+  proximos: z.array(z.object({ fecha: fechaIso, detalle: texto(160), importe: z.preprocess((v) => (v === '' || v === undefined ? null : v), importeDeuda.nullable()).optional() })).max(200).default([]),
+  // fuentes que no se pudieron consultar: no suman y se avisan en el informe
+  noConsultado: z.array(z.object({ fuente: texto(80), motivo: texto(200) })).max(10).default([]),
+});
+
 const passwordSchema = z.object({
   actual: z.string().min(1, 'Ingresa tu contraseña actual'),
   nueva: z.string().min(8, 'Mínimo 8 caracteres'),
@@ -222,5 +243,5 @@ const passwordSchema = z.object({
 module.exports = {
   cuitValido, clienteSchema, interaccionSchema, usuarioSchema, usuarioCambiosSchema,
   tareaSchema, tareaCambiosSchema, vencimientoSchema, calendarioSchema, passwordSchema, periodo,
-  honorarioSchema, honorarioCambiosSchema, abonosSchema, pagoSchema, pagoSueldoSchema, clavesSchema, datosPagoSchema, moraSchema, CATEGORIAS_DOC, avisosConfigSchema,
+  honorarioSchema, honorarioCambiosSchema, abonosSchema, pagoSchema, pagoSueldoSchema, clavesSchema, datosPagoSchema, moraSchema, deudaSchema, CATEGORIAS_DOC, avisosConfigSchema,
 };

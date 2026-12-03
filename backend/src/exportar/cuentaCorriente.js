@@ -122,6 +122,7 @@ function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago, p
     const paginas = doc.bufferedPageRange();
     for (let i = 0; i < paginas.count; i++) {
       doc.switchToPage(i);
+      doc.page.margins.bottom = 0; // el pie va dentro del margen: sin esto pdfkit agrega una página en blanco
       doc.font('Helvetica').fontSize(8).fillColor(TENUE)
         .text(`${estudio} · Página ${i + 1} de ${paginas.count}`, 40, doc.page.height - 30, { width: ancho, align: 'right', lineBreak: false });
     }
