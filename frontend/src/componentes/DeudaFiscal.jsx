@@ -36,6 +36,52 @@ function Tabla({ seccion, filas, alCambiar }) {
   );
 }
 
+const IMPORTAR = {
+  sct: { t: 'ARCA - Cuentas Tributarias (JSON de deuda o de vencimientos)', ayuda: 'Pegá la respuesta completa de Cuentas Tributarias. Se puede pegar una por vez (deuda con vencimiento, deuda sin vencimiento, vencimientos próximos).' },
+  'planes-lista': { t: 'ARCA - Mis Facilidades: lista de planes (HTML)', ayuda: 'Pegá el HTML de la pantalla con la lista de planes. Se cargan los planes vigentes.' },
+  plan: { t: 'ARCA - Mis Facilidades: detalle de un plan (HTML)', ayuda: 'Pegá el HTML de la pantalla del plan. Se cargan las cuotas vencidas impagas, el saldo y las cuotas que vencen en 30 días.', campos: [['plan', 'N° de plan'], ['tipoPlan', 'Tipo (opcional)']] },
+  'rentas-listado': { t: 'Rentas - Listado de un rubro (JSON)', ayuda: 'Pegá el JSON del listado del rubro (patentes, partidas, cuentas). Sin detalle por cuota se cuenta como vencido.', campos: [['codigo', 'Rubro', 'rubro']] },
+  'rentas-cuotas': { t: 'Rentas - Cuotas de un objeto (JSON)', ayuda: 'Pegá el JSON de las cuotas de una patente, partida o cuenta.', campos: [['rubro', 'Rubro'], ['objeto', 'Objeto (dominio / partida)']] },
+};
+const RUBROS = [['VEHICULOS', 'Vehículos'], ['INMUEBLES', 'Inmobiliario'], ['INGRESOS_BRUTOS', 'Ingresos brutos'], ['FINANCIACION', 'Financiación'], ['BOLETAS_DEUDA', 'Boletas de deuda'], ['NEGAT_PAGO_VEHICULOS', 'Negativa de pago de vehículos'], ['CONTRATOS_VARIOS', 'Contratos varios'], ['TASAS_JUDICIALES', 'Tasas judiciales'], ['SELLOS_AGENTES', 'Sellos de agentes'], ['CREDITOS_FISCALES', 'Créditos fiscales']];
+
+// Lee lo copiado de las pantallas de ARCA / Rentas y suma las filas a las tablas para revisarlas antes de guardar
+function Importar({ clienteId, fecha, alAgregar }) {
+  const [tipo, setTipo] = useState('sct');
+  const [texto, setTexto] = useState('');
+  const [extra, setExtra] = useState({ codigo: 'VEHICULOS' });
+  const [aviso, setAviso] = useState(null);
+  const def = IMPORTAR[tipo];
+  async function leer() {
+    setAviso(null);
+    try {
+      const r = await api(`/deuda/${clienteId}/importar`, { metodo: 'POST', cuerpo: { tipo, texto, fecha, ...extra } });
+      const n = SECCIONES.reduce((t, s) => t + (r[s.clave] || []).length, 0);
+      alAgregar(r);
+      setTexto('');
+      setAviso({ ok: true, t: n ? `Se agregaron ${n} fila${n > 1 ? 's' : ''} a las tablas de abajo. Revisalas y tocá "Guardar datos".` : 'La respuesta se leyó pero no trae filas para agregar.' });
+    } catch (ex) { setAviso({ ok: false, t: Object.values(ex.detalles || {}).flat()[0] || ex.message }); }
+  }
+  return (
+    <div className="space-y-2 border border-regla bg-white p-3">
+      <h3 className="text-sm font-semibold text-figure">Importar lo copiado de ARCA o Rentas</h3>
+      <label className="block"><span className="etiqueta-label">Qué vas a pegar</span>
+        <select className="campo" value={tipo} onChange={(e) => { setTipo(e.target.value); setAviso(null); }}>{Object.entries(IMPORTAR).map(([k, v]) => <option key={k} value={k}>{v.t}</option>)}</select></label>
+      <p className="text-xs text-machine">{def.ayuda}</p>
+      {(def.campos || []).map(([k, etiqueta, modo]) => (
+        <label key={k} className="block sm:max-w-sm"><span className="etiqueta-label">{etiqueta}</span>
+          {modo === 'rubro'
+            ? <select className="campo" value={extra[k] || 'VEHICULOS'} onChange={(e) => setExtra({ ...extra, [k]: e.target.value })}>{RUBROS.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>
+            : <input className="campo" value={extra[k] || ''} onChange={(e) => setExtra({ ...extra, [k]: e.target.value })} />}
+        </label>
+      ))}
+      <textarea rows={5} className="campo font-mono !text-xs" placeholder="Pegá acá el texto copiado" value={texto} onChange={(e) => setTexto(e.target.value)} />
+      <button type="button" className="btn-sec btn-sm" disabled={texto.trim().length < 2} onClick={leer}>Leer y agregar a las tablas</button>
+      {aviso && <Alerta tipo={aviso.ok ? 'ok' : 'error'}>{aviso.t}</Alerta>}
+    </div>
+  );
+}
+
 const limpiar = (filas) => filas.map((f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v === undefined || v === null ? '' : v])));
 
 // Deuda del contribuyente: datos de ARCA y Rentas del cliente y el informe (PDF para el cliente, Excel interno).
@@ -95,6 +141,7 @@ export default function DeudaFiscal({ clienteId }) {
         <div className="space-y-5">
           <label className="block sm:max-w-xs"><span className="etiqueta-label">Deuda calculada al</span>
             <input type="date" className="campo" value={datos.fecha || hoyISO()} onChange={(e) => setDatos({ ...datos, fecha: e.target.value })} /></label>
+          <Importar clienteId={clienteId} fecha={datos.fecha || hoyISO()} alAgregar={(r) => setDatos({ ...datos, ...Object.fromEntries(SECCIONES.map((s) => [s.clave, [...datos[s.clave], ...limpiar(r[s.clave] || [])]])) })} />
           {SECCIONES.map((s) => <Tabla key={s.clave} seccion={s} filas={datos[s.clave]} alCambiar={(f) => setDatos({ ...datos, [s.clave]: f })} />)}
           <button className="btn-primario" disabled={guardando} onClick={guardar}>{guardando ? 'Guardando…' : 'Guardar datos'}</button>
         </div>

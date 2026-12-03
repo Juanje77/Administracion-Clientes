@@ -235,6 +235,18 @@ const deudaSchema = z.object({
   noConsultado: z.array(z.object({ fuente: texto(80), motivo: texto(200) })).max(10).default([]),
 });
 
+// Importar lo copiado de las pantallas de ARCA / Rentas (el resultado se revisa y se guarda aparte)
+const importarDeudaSchema = z.object({
+  tipo: z.enum(['sct', 'rentas-listado', 'rentas-cuotas', 'planes-lista', 'plan']),
+  texto: z.string().min(2).max(2_000_000),
+  fecha: fechaIso,
+  codigo: z.string().max(40).optional(),
+  rubro: z.string().trim().max(120).optional(),
+  objeto: z.string().trim().max(60).optional(),
+  plan: z.string().trim().max(40).optional(),
+  tipoPlan: z.string().trim().max(120).optional(),
+});
+
 const passwordSchema = z.object({
   actual: z.string().min(1, 'Ingresa tu contraseña actual'),
   nueva: z.string().min(8, 'Mínimo 8 caracteres'),
@@ -243,5 +255,5 @@ const passwordSchema = z.object({
 module.exports = {
   cuitValido, clienteSchema, interaccionSchema, usuarioSchema, usuarioCambiosSchema,
   tareaSchema, tareaCambiosSchema, vencimientoSchema, calendarioSchema, passwordSchema, periodo,
-  honorarioSchema, honorarioCambiosSchema, abonosSchema, pagoSchema, pagoSueldoSchema, clavesSchema, datosPagoSchema, moraSchema, deudaSchema, CATEGORIAS_DOC, avisosConfigSchema,
+  honorarioSchema, honorarioCambiosSchema, abonosSchema, pagoSchema, pagoSueldoSchema, clavesSchema, datosPagoSchema, moraSchema, deudaSchema, importarDeudaSchema, CATEGORIAS_DOC, avisosConfigSchema,
 };

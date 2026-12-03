@@ -4,7 +4,8 @@ const { clientesVisibles } = require('../servicios/acceso');
 const deuda = require('../servicios/deuda');
 const { aPdf, aXlsx } = require('../exportar/deudaInforme');
 const correo = require('../correo/transporte');
-const { deudaSchema } = require('../validacion');
+const { deudaSchema, importarDeudaSchema } = require('../validacion');
+const lectores = require('../servicios/deudaLectores');
 const { hoy } = require('../util');
 
 const sinCache = (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); };
@@ -27,6 +28,27 @@ router.put('/:clienteId', async (req, res) => {
   if (!r.success) return res.status(400).json({ error: 'Datos inválidos', detalles: r.error.flatten().fieldErrors });
   const datos = await deuda.guardar(req.cliente.id, r.data, req.usuario.id);
   res.json({ datos, resumen: deuda.armar(req.cliente, datos).totales });
+});
+
+// Lee lo copiado de ARCA / Rentas y devuelve las filas para sumar a las tablas (no guarda: se revisa y se guarda aparte)
+router.post('/:clienteId/importar', async (req, res) => {
+  const r = importarDeudaSchema.safeParse(req.body);
+  if (!r.success) return res.status(400).json({ error: 'Datos inválidos', detalles: r.error.flatten().fieldErrors });
+  const { tipo, texto, fecha, codigo, rubro, objeto, plan, tipoPlan } = r.data;
+  const vacio = { arca: [], planCuotas: [], planes: [], rentas: [], proximos: [] };
+  try {
+    const filas = {
+      sct: () => lectores.sct(texto, fecha),
+      'rentas-listado': () => ({ rentas: lectores.rentasListado(texto, codigo) }),
+      'rentas-cuotas': () => ({ rentas: lectores.rentasCuotas(texto, rubro, objeto) }),
+      'planes-lista': () => ({ planes: lectores.planesLista(texto) }),
+      plan: () => lectores.plan(texto, { numero: plan, tipo: tipoPlan }, fecha),
+    }[tipo]();
+    res.json({ ...vacio, ...filas });
+  } catch (e) {
+    if (e instanceof lectores.ErrorLectura) return res.status(400).json({ error: e.message });
+    throw e;
+  }
 });
 
 async function resumenDe(req, res) {

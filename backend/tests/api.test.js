@@ -2451,3 +2451,86 @@ describe('informe de deuda del contribuyente', () => {
     await request(app).get(`/api/deuda/${u.c}`).expect(401);
   });
 });
+
+describe('lectores de ARCA y Rentas (importar deuda)', () => {
+  const L = require('../src/servicios/deudaLectores');
+  const sobre = (data) => JSON.stringify({ 'afip.dit.sct.restaccessCommon.model.Respuesta': { status: { tipoEstado: 'SUCCESS' }, data } });
+  const fila = (...tds) => `<tr>${tds.map((t) => `<td>${t}</td>`).join('')}</tr>`;
+  const hoy = '2026-11-27';
+  let c;
+
+  beforeAll(async () => { c = (await admin.post('/api/clientes').send({ razonSocial: 'Importa Deuda', estado: 'POTENCIAL' }).expect(201)).body.id; });
+
+  it('números y períodos', () => {
+    expect(L.numero('1.081.815,84')).toBe(1081815.84);
+    expect(L.numero('781216,43')).toBe(781216.43);
+    expect(L.numero('$ 0,00')).toBe(0);
+    expect(L.numero('-')).toBe(0);
+    expect(L.periodoTexto(20260900)).toBe('09/2026');
+    expect(L.periodoTexto(202610)).toBe('10/2026');
+    expect(L.periodoTexto(20260000, 3)).toBe('2026 - anticipo 3');
+    expect(L.periodoTexto(2025)).toBe('2025');
+  });
+
+  it('Cuentas Tributarias: deuda con intereses, sin duplicados, y vencimientos de los próximos 30 días', () => {
+    const r = L.sct(sobre({
+      deuda: [
+        { id: 1, impuestoView: 'IVA', conceptoView: 'Saldo de DDJJ', periodoFiscal: 20260900, anticipocuota: 0, importe: 1000.5, importeInteresesResarcitorios: 50, importeInteresesPunitorios: 10, fechaVencimiento: '2026-10-20T00:00:00' },
+        { id: 1, impuestoView: 'IVA', conceptoView: 'Saldo de DDJJ', periodoFiscal: 20260900, importe: 1000.5 },
+        { id: 2, impuestoView: 'Ganancias', conceptoView: 'Anticipo', periodoFiscal: 20260000, anticipocuota: 4, importe: 500, fechaVencimiento: '2026-11-13T00:00:00' },
+      ],
+      vencimiento: [
+        { impuestoView: 'IVA', conceptoView: 'Saldo de DDJJ', periodoFiscal: 20261000, fechaVencimiento: '2026-12-18T00:00:00' },
+        { impuestoView: 'IVA', conceptoView: 'Saldo de DDJJ', periodoFiscal: 20260800, fechaVencimiento: '2026-11-18T00:00:00' }, // ya pasó
+        { impuestoView: 'X', conceptoView: 'Y', periodoFiscal: 20270100, fechaVencimiento: '2027-02-18T00:00:00' }, // lejos
+      ],
+    }), hoy);
+    expect(r.arca).toEqual([
+      { impuesto: 'IVA - Saldo de DDJJ', periodo: '09/2026', vencimiento: '2026-10-20', capital: 1000.5, intereses: 60 },
+      { impuesto: 'Ganancias - Anticipo', periodo: '2026 - anticipo 4', vencimiento: '2026-11-13', capital: 500, intereses: 0 },
+    ]);
+    expect(r.proximos).toEqual([{ fecha: '2026-12-18', detalle: 'IVA - Saldo de DDJJ (10/2026)', importe: '' }]);
+    expect(() => L.sct('no es json', hoy)).toThrow(/JSON/);
+    expect(() => L.sct('{"otra":1}', hoy)).toThrow(/Cuentas Tributarias/);
+  });
+
+  it('Rentas: listado por rubro y cuotas por objeto', () => {
+    const lis = L.rentasListado(JSON.stringify({ aaData: [['AB123CD', 'FIAT UNO', '0,00', '', '1.234,56', '<input>', '<button class="BtnBuscar" id="x1">']] }), 'VEHICULOS');
+    expect(lis).toEqual([{ rubro: 'Impuesto a los vehículos', objeto: 'AB123CD - FIAT UNO', cuota: 'sin detalle por cuota', vencimiento: '', total: 1234.56 }]);
+    const sellos = L.rentasListado(JSON.stringify({ aaData: [['', 'AG1', 'Comp', '2026', 'L', '0', '10/11/2026', '100,00', '5,50', '']] }), 'SELLOS_AGENTES');
+    expect(sellos[0]).toMatchObject({ objeto: 'AG1', cuota: '2026', vencimiento: '2026-11-10', total: 105.5 });
+    const cu = L.rentasCuotas(JSON.stringify({ aaData: [['2026', '5', '15/10/2026', '1.000,00', '0', '50,00', '1.050,00', '']] }), 'Impuesto a los vehículos', 'AB123CD');
+    expect(cu).toEqual([{ rubro: 'Impuesto a los vehículos', objeto: 'AB123CD', cuota: '2026/5', vencimiento: '2026-10-15', total: 1050 }]);
+    expect(() => L.rentasCuotas(JSON.stringify({ aaData: [['2026', '5', 'ayer', '1', '0', '0', '1', '']] }), 'r', 'o')).toThrow(/fecha/);
+    expect(() => L.rentasListado('{}', 'VEHICULOS')).toThrow(/aaData/);
+  });
+
+  it('Mis Facilidades: lista de planes vigentes y detalle de un plan', () => {
+    const lista = `<table class="searchTable"><tr><th>Consolidado</th></tr>${fila('01/01/2026', '123', '12', 'Plan de pagos', '90.000,00', 'Presentado', 'Vigente')}${fila('01/01/2025', '99', '6', 'Otro', '0,00', 'Presentado', 'Caduco')}</table>`;
+    expect(L.planesLista(lista)).toEqual([{ plan: '123', tipo: 'Plan de pagos', saldo: 0 }]);
+    const detalle = `<table id="tableDetallePlanPago">
+      ${fila('1', '1.000,00', 'x', '10,00', '1.010,00', '16/10/2026')}${fila('x', '5,00', '1.020,00', '30/10/2026')}
+      ${fila('2', '2.000,00', 'x', '20,00', '2.020,00', '16/11/2026')}${fila('x', '0,00', '2.050,00', '30/11/2026')}
+      ${fila('3', '3.000,00', 'x', '0,00', '3.000,00', '16/12/2026')}
+      ${fila('Total:', '6.000,00')}</table>
+      <table id="tableDetallePagos">${fila('1', 'a', 'b', 'c', 'd', 'e', 'f', 'Cancelada')}</table>`;
+    const r = L.plan(detalle, { numero: '123', tipo: 'Plan de pagos' }, hoy);
+    // la cuota 1 está paga; la 2 venció (1.º vto. pasado, 2.º todavía no: se toma el último vencimiento ya pasado); la 3 vence en 19 días
+    expect(r.planCuotas).toEqual([{ plan: '123', tipo: 'Plan de pagos', cuota: '2', vencimiento: '2026-11-16', importe: 2020 }]);
+    expect(r.proximos).toEqual([{ fecha: '2026-12-16', detalle: 'Plan 123 - Cuota 3', importe: 3000 }]);
+    expect(r.planes).toEqual([{ plan: '123', tipo: 'Plan de pagos', saldo: 5000 }]);
+    expect(() => L.plan('<p>nada</p>', { numero: '123' }, hoy)).toThrow(/tableDetallePlanPago/);
+    expect(() => L.plan(`<table id="tableDetallePlanPago">${fila('1', 'abc', 'x', '1', '1', '16/10/2026')}</table>`, { numero: '1' }, hoy)).toThrow(/importe/);
+  });
+
+  it('el endpoint devuelve las filas para revisar, sin guardar, y avisa si no se entiende', async () => {
+    const r = (await admin.post(`/api/deuda/${c}/importar`).send({ tipo: 'sct', fecha: hoy, texto: sobre({ deuda: [{ id: 9, impuestoView: 'IVA', conceptoView: 'c', periodoFiscal: 20260900, importe: 100, fechaVencimiento: '2026-10-20T00:00:00' }] }) }).expect(200)).body;
+    expect(r.arca).toHaveLength(1);
+    expect(r.rentas).toEqual([]);
+    expect((await admin.get(`/api/deuda/${c}`).expect(200)).body.datos.arca).toEqual([]); // no guardó nada
+    const mal = (await admin.post(`/api/deuda/${c}/importar`).send({ tipo: 'sct', fecha: hoy, texto: 'basura' }).expect(400)).body;
+    expect(mal.error).toMatch(/JSON/);
+    await admin.post(`/api/deuda/${c}/importar`).send({ tipo: 'rentas-listado', fecha: hoy, codigo: 'XXX', texto: '{"aaData":[]}' }).expect(400);
+    await admin.post(`/api/deuda/${c}/importar`).send({ tipo: 'nada', fecha: hoy, texto: 'x' }).expect(400);
+  });
+});
