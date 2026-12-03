@@ -188,11 +188,21 @@ function cuotasPagas(root) {
   return pagas;
 }
 
+// ¿La pantalla es la del plan `nro`? Por la cabecera del plan o por «Nro de plan: …»; null si la pantalla no lo dice
+const NRO_PLAN_ID = 'ContentPlaceHolder1_CabeceraPlanesEnviados_cab_nroPlan';
+function esElPlan(root, nro) {
+  const span = root.querySelector(`#${NRO_PLAN_ID}`);
+  if (span && limpio(span.text)) return limpio(span.text).toLowerCase() === nro.toLowerCase();
+  const m = /nro\.?\s*de\s*plan\s*:?\s*([A-Za-z0-9]+)/i.exec(limpio(root.text));
+  return m ? m[1].toLowerCase() === nro.toLowerCase() : null;
+}
+
 // Pantalla del detalle de UN plan -> { planes: [{plan, tipo, saldo}], planCuotas: cuotas vencidas impagas, proximos: cuotas de los próximos 30 días }
 function plan(html, { numero: nroPlan, tipo = '' }, hoy) {
   const nro = String(nroPlan || '').trim();
   if (!nro) throw new ErrorLectura('Indicá el número del plan.');
   const root = parse(String(html || ''));
+  if (esElPlan(root, nro) === false) throw new ErrorLectura(`La pantalla pegada es de otro plan, no del ${nro}. No se leyó para no mezclar datos.`);
   const cuotas = cuotasPlan(root);
   if (cuotas === null) throw new ErrorLectura('No se encontró la tabla del plan de pago (tableDetallePlanPago) en el texto pegado.');
   const pagas = cuotasPagas(root);

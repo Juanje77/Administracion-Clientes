@@ -2520,6 +2520,8 @@ describe('lectores de ARCA y Rentas (importar deuda)', () => {
     expect(r.proximos).toEqual([{ fecha: '2026-12-16', detalle: 'Plan 123 - Cuota 3', importe: 3000 }]);
     expect(r.planes).toEqual([{ plan: '123', tipo: 'Plan de pagos', saldo: 5000 }]);
     expect(() => L.plan('<p>nada</p>', { numero: '123' }, hoy)).toThrow(/tableDetallePlanPago/);
+    expect(() => L.plan(`<span id="ContentPlaceHolder1_CabeceraPlanesEnviados_cab_nroPlan">&nbsp;\n 999 </span>${detalle}`, { numero: '123' }, hoy)).toThrow(/otro plan/);
+    expect(L.plan(`<span id="ContentPlaceHolder1_CabeceraPlanesEnviados_cab_nroPlan">&nbsp;\n 123 </span>${detalle}`, { numero: '123' }, hoy).planes[0].plan).toBe('123');
     expect(() => L.plan(`<table id="tableDetallePlanPago">${fila('1', 'abc', 'x', '1', '1', '16/10/2026')}</table>`, { numero: '1' }, hoy)).toThrow(/importe/);
   });
 
