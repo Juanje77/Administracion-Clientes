@@ -71,7 +71,7 @@ function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago, p
     cabecera();
     filas.forEach((f, i) => {
       if (y > doc.page.height - 120) { doc.addPage(); y = 50; cabecera(); }
-      celdas([fecha(f.fecha), ...(conjunta ? [f.cliente || ''] : []), f.concepto, f.debe ? dinero.format(f.debe) : '', f.haber ? dinero.format(f.haber) : '', dinero.format(f.saldo)], y, { fondo: i % 2 ? '#f4f5f7' : null, negrita: Boolean(f.anterior), color: f.esDescuento ? VERDE : '#14202e' });
+      celdas([fecha(f.fecha), ...(conjunta ? [f.cliente || ''] : []), f.concepto, f.debe ? dinero.format(f.debe) : '', f.haber ? dinero.format(f.haber) : '', dinero.format(f.saldo)], y, { fondo: i % 2 ? '#f4f5f7' : null, negrita: Boolean(f.anterior), color: f.esDescuento ? VERDE : f.esInteres ? ROJO : '#14202e' });
       y += 18;
     });
     if (filas.length === 0) { doc.fillColor(TENUE).font('Helvetica').fontSize(9).text('Todavía no hay movimientos.', 44, y); y += 18; }
@@ -83,30 +83,11 @@ function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago, p
       y += 18;
       doc.fillColor(VERDE).font('Helvetica-Bold').fontSize(9.5).text(`Descuentos otorgados: ${dinero.format(totales.descuentos)} (ya incluidos en la columna Haber).`, 40, y, { width: ancho, lineBreak: false });
     }
-    y += 30;
-
-    // Intereses por mora: honorarios de meses anteriores sin cobrar
     if (conInteres) {
-      const alto = 40 + intereses.items.length * 15;
-      if (y > doc.page.height - alto - 50) { doc.addPage(); y = 50; }
-      doc.fillColor(ROJO).font('Helvetica-Bold').fontSize(10).text(`INTERESES POR MORA (${String(intereses.tasa).replace('.', ',')}% mensual sobre saldos impagos)`, 40, y, { lineBreak: false });
       y += 18;
-      intereses.items.forEach((it) => {
-        if (y > doc.page.height - 70) { doc.addPage(); y = 50; }
-        const det = `${conjunta ? `${it.cliente} · ` : ''}${it.concepto} ${it.periodo} · saldo ${dinero.format(it.saldo)} · ${it.meses} ${it.meses === 1 ? 'mes' : 'meses'}`;
-        doc.fillColor('#14202e').font('Helvetica').fontSize(8.5).text(ajustar(doc, det, ancho - 100), 44, y, { width: ancho - 100, lineBreak: false });
-        doc.font('Helvetica-Bold').text(dinero.format(it.interes), 40 + ancho - 96, y, { width: 92, align: 'right', lineBreak: false });
-        y += 15;
-      });
-      doc.moveTo(40, y).lineTo(40 + ancho, y).strokeColor(LINEA).lineWidth(0.5).stroke();
-      y += 5;
-      doc.fillColor('#14202e').font('Helvetica-Bold').fontSize(9.5).text('Total intereses', 44, y, { lineBreak: false });
-      doc.text(dinero.format(intereses.total), 40 + ancho - 96, y, { width: 92, align: 'right', lineBreak: false });
-      y += 16;
-      doc.fillColor(ROJO).fontSize(10.5).text('SALDO A PAGAR (con intereses)', 44, y, { lineBreak: false });
-      doc.text(dinero.format(aPagar), 40 + ancho - 130, y, { width: 126, align: 'right', lineBreak: false });
-      y += 30;
+      doc.fillColor(ROJO).font('Helvetica-Bold').fontSize(9.5).text(`Intereses por mora incluidos: ${dinero.format(intereses.total)} (${String(intereses.tasa).replace('.', ',')}% por cada mes de atraso, ya sumados en las filas).`, 40, y, { width: ancho, lineBreak: false });
     }
+    y += 30;
 
     // Resumen por cliente (cuenta conjunta)
     if (conjunta) {
@@ -115,7 +96,7 @@ function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago, p
       y += 18;
       porCliente.forEach((c) => {
         doc.fillColor('#14202e').font('Helvetica').fontSize(9.5).text(c.razonSocial, 44, y, { width: ancho - 160, lineBreak: false, ellipsis: true });
-        doc.fillColor(c.saldo + (c.interes || 0) > 0 ? ROJO : c.saldo < 0 ? VERDE : '#14202e').font('Helvetica-Bold').text(dinero.format(c.saldo + (c.interes || 0)), 40 + ancho - 150, y, { width: 146, align: 'right', lineBreak: false });
+        doc.fillColor(c.saldo > 0 ? ROJO : c.saldo < 0 ? VERDE : '#14202e').font('Helvetica-Bold').text(dinero.format(c.saldo), 40 + ancho - 150, y, { width: 146, align: 'right', lineBreak: false });
         y += 16;
       });
       y += 14;

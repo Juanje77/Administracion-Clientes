@@ -2370,3 +2370,22 @@ describe('corrección de abonos no toca meses anteriores', () => {
     expect(r.body.error).toMatch(/meses anteriores/);
   });
 });
+
+describe('interés por mora dentro de la cuenta corriente', () => {
+  const { cuentaCorriente } = require('../src/servicios/cuentaCorriente');
+  const { mesActual } = require('../src/servicios/honorarios');
+  it('suma una fila de interés por cada mes de atraso y el saldo ya lo incluye', async () => {
+    const [a, m] = mesActual().split('-').map(Number); const t = a * 12 + (m - 1) - 3;
+    const periodo = `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
+    const id = (await admin.post('/api/clientes').send({ razonSocial: 'Mora Filas', estado: 'POTENCIAL' }).expect(201)).body.id;
+    await admin.post('/api/honorarios').send({ clienteId: id, periodo, concepto: 'Honorarios', monto: 10000 }).expect(201);
+    const cc = await cuentaCorriente([{ id, razonSocial: 'Mora Filas' }], { mora: { activo: true, tasa: 3 } });
+    const filas = cc.filas.filter((f) => f.esInteres);
+    expect(filas).toHaveLength(3);
+    expect(filas.map((f) => f.debe)).toEqual([300, 300, 300]);
+    expect(cc.saldo).toBe(10900);
+    expect(cc.intereses.total).toBe(900);
+    expect(cc.filas.at(-1).saldo).toBe(10900);
+    expect(cc.porCliente[0].saldo).toBe(10900);
+  });
+});
