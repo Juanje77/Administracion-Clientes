@@ -23,7 +23,7 @@ function ajustar(doc, texto, ancho) {
 }
 
 // { estudio, cliente: { razonSocial, cuit }, emitida: 'AAAA-MM-DD', desde, filas, saldo, totales, pago: datos de pago del estudio }
-function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago, porCliente = [], conjunta = false, intereses = null, saldoTotal = null }) {
+function aPdf({ estudio, cliente, emitida, desde, hasta = null, filas, saldo, totales, pago, porCliente = [], conjunta = false, intereses = null, saldoTotal = null }) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 40, bufferPages: true, info: { Title: `Cuenta corriente - ${cliente.razonSocial}`, Author: estudio } });
     const partes = [];
@@ -42,7 +42,7 @@ function aPdf({ estudio, cliente, emitida, desde, filas, saldo, totales, pago, p
     doc.font('Helvetica').fontSize(9.5).fillColor(TENUE);
     if (cliente.cuit) doc.text(`CUIT ${cliente.cuit}`, 40, doc.y + 2);
     if (conjunta) doc.text(`Incluye a: ${porCliente.map((c) => c.razonSocial).join(', ')}`, 40, doc.y + 2, { width: ancho });
-    doc.text(`Emitida el ${fecha(emitida)}${desde ? ` · movimientos desde el ${fecha(desde)}` : ''}`, 40, doc.y + 2);
+    doc.text(`Emitida el ${fecha(emitida)}${desde ? ` · movimientos desde el ${fecha(desde)}` : ''}${hasta ? ` · cuenta al ${fecha(hasta)}` : ''}`, 40, doc.y + 2);
 
     const aPagar = saldoTotal ?? saldo;
     const conInteres = Boolean(intereses && intereses.total > 0);

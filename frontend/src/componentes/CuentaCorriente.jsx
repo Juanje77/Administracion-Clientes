@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, ErrorApi } from '../api';
 import { useAuth } from '../auth';
+import { hoyISO } from '../formato';
 import Alerta from './Alerta';
 
 const CAMPOS = [['titular', 'Titular de la cuenta'], ['banco', 'Banco'], ['cbu', 'CBU (22 dígitos)'], ['alias', 'Alias'], ['cuit', 'CUIT del titular']];
@@ -80,12 +81,13 @@ function InteresMora() {
 export default function CuentaCorriente({ clienteId, clienteNombre, clienteEmail, paga = [] }) {
   const [conjunta, setConjunta] = useState(true); // si paga por otros, incluirlos
   const [desde, setDesde] = useState('');
+  const [hasta, setHasta] = useState(''); // cuenta al cierre de esta fecha (vacío = hasta hoy)
   const [estado, setEstado] = useState(''); // '' | 'trabajando'
   const [aviso, setAviso] = useState(null);
   const [listo, setListo] = useState(null); // archivo ya generado, para compartir con un toque más
 
   async function generar() {
-    const q = [desde && `desde=${desde}-01`, paga.length > 0 && !conjunta && 'individual=1'].filter(Boolean).join('&');
+    const q = [desde && `desde=${desde}-01`, hasta && `hasta=${hasta}`, paga.length > 0 && !conjunta && 'individual=1'].filter(Boolean).join('&');
     const r = await fetch(`/api/exportar/cuenta-corriente/${clienteId}.pdf${q ? `?${q}` : ''}`, { credentials: 'same-origin' });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `No se pudo generar el PDF (código ${r.status})`);
     const nombre = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '')?.[1] || 'cuenta-corriente.pdf';
@@ -116,7 +118,7 @@ export default function CuentaCorriente({ clienteId, clienteNombre, clienteEmail
     } else if (!confirm(`¿Enviar la cuenta corriente en PDF a ${clienteEmail}?`)) return;
     setAviso(null); setEstado('trabajando');
     try {
-      const r = await api(`/exportar/cuenta-corriente/${clienteId}/enviar`, { metodo: 'POST', cuerpo: { desde: desde ? `${desde}-01` : undefined, para: para || undefined, individual: paga.length > 0 && !conjunta ? true : undefined } });
+      const r = await api(`/exportar/cuenta-corriente/${clienteId}/enviar`, { metodo: 'POST', cuerpo: { desde: desde ? `${desde}-01` : undefined, hasta: hasta || undefined, para: para || undefined, individual: paga.length > 0 && !conjunta ? true : undefined } });
       setAviso({ ok: true, t: `Listo: se envió la cuenta corriente a ${r.a}.` });
     } catch (e) {
       setAviso({ ok: false, t: Object.values((e instanceof ErrorApi && e.detalles) || {}).flat()[0] || e.message });
@@ -150,6 +152,9 @@ export default function CuentaCorriente({ clienteId, clienteNombre, clienteEmail
         </div>
         <label className="ml-auto text-xs text-machine">Desde (opcional)
           <input type="month" className="campo !w-40" value={desde} onChange={(e) => setDesde(e.target.value)} aria-label="Mostrar movimientos desde" />
+        </label>
+        <label className="text-xs text-machine">Hasta (opcional)
+          <input type="date" className="campo !w-40" value={hasta} max={hoyISO()} onChange={(e) => setHasta(e.target.value)} aria-label="Cuenta corriente hasta esta fecha" />
         </label>
         <button className="btn-sec btn-sm" onClick={descargar} disabled={estado === 'trabajando'}>Descargar PDF</button>
         <button className="btn-primario btn-sm" onClick={whatsapp} disabled={estado === 'trabajando'}>{estado === 'trabajando' ? 'Preparando…' : 'Enviar por WhatsApp'}</button>

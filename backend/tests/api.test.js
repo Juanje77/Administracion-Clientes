@@ -2536,3 +2536,32 @@ describe('lectores de ARCA y Rentas (importar deuda)', () => {
     await admin.post(`/api/deuda/${c}/importar`).send({ tipo: 'nada', fecha: hoy, texto: 'x' }).expect(400);
   });
 });
+
+describe('cuenta corriente hasta una fecha', () => {
+  const { cuentaCorriente } = require('../src/servicios/cuentaCorriente');
+  const mora = { activo: true, tasa: 3 };
+  const u = {};
+
+  beforeAll(async () => {
+    u.c = (await admin.post('/api/clientes').send({ razonSocial: 'Cuenta Al Corte', estado: 'POTENCIAL' }).expect(201)).body.id;
+    const h1 = (await admin.post('/api/honorarios').send({ clienteId: u.c, periodo: '2025-01', concepto: 'Honorarios', monto: 10000 }).expect(201)).body;
+    await admin.post('/api/honorarios').send({ clienteId: u.c, periodo: '2025-05', concepto: 'Honorarios', monto: 7000 }).expect(201);
+    await admin.post(`/api/honorarios/${h1.id}/pagos`).send({ monto: 10000, fecha: '2025-03-10', medio: 'EFECTIVO' }).expect(201);
+  });
+
+  it('deja afuera lo posterior a la fecha y calcula los intereses con el saldo de ese día', async () => {
+    const feb = await cuentaCorriente([{ id: u.c, razonSocial: 'X' }], { hasta: '2025-02-28', mora });
+    expect(feb.filas.map((f) => f.fecha)).toEqual(['2025-01-01', '2025-02-01']); // honorario y 1 mes de interés; sin el cobro de marzo ni el honorario de mayo
+    expect(feb.intereses.total).toBe(300);
+    expect(feb.saldo).toBe(10300);
+    const abr = await cuentaCorriente([{ id: u.c, razonSocial: 'X' }], { hasta: '2025-04-30', mora });
+    expect(abr.saldo).toBe(0); // ya estaba cobrado a esa fecha: sin deuda ni intereses
+  });
+
+  it('sin fecha incluye todo, y el PDF y el email salen con la fecha pedida', async () => {
+    const hoy = await cuentaCorriente([{ id: u.c, razonSocial: 'X' }], { mora: null });
+    expect(hoy.filas.some((f) => f.fecha === '2025-05-01')).toBe(true);
+    const r = await admin.get(`/api/exportar/cuenta-corriente/${u.c}.pdf?hasta=2025-02-28`).expect(200);
+    expect(r.headers['content-disposition']).toMatch(/2025-02-28\.pdf/);
+  });
+});

@@ -10,7 +10,8 @@ const sumarMeses = (periodo, n) => { const t = Number(periodo.slice(0, 4)) * 12 
 const MEDIOS = { EFECTIVO: 'efectivo', TRANSFERENCIA: 'transferencia', CHEQUE: 'cheque', TARJETA: 'tarjeta', OTRO: 'otro medio' };
 
 // clientes: un id, o una lista de { id, razonSocial }.  desde: 'AAAA-MM-DD' (opcional): lo anterior se resume en "Saldo anterior".
-async function cuentaCorriente(clientes, { desde = null, mora = null } = {}) {
+// hasta: 'AAAA-MM-DD' (opcional): la cuenta al cierre de esa fecha (sin honorarios ni cobros posteriores, y los intereses a ese mes).
+async function cuentaCorriente(clientes, { desde = null, hasta = null, mora = null } = {}) {
   const lista = (Array.isArray(clientes) ? clientes : [{ id: clientes }]).map((c) => (typeof c === 'string' ? { id: c } : c));
   const todos = [];
   const porCliente = [];
@@ -20,14 +21,18 @@ async function cuentaCorriente(clientes, { desde = null, mora = null } = {}) {
       db.collection('honorarios').where('clienteId', '==', cli.id).get(),
       db.collection('pagos').where('clienteId', '==', cli.id).get(),
     ]);
-    const honorarios = honSnap.docs.map(aObjeto);
+    const pagosTodos = pagoSnap.docs.map(aObjeto);
+    const honorarios = honSnap.docs.map(aObjeto).filter((h) => !hasta || `${h.periodo}-01` <= hasta);
+    const pagos = pagosTodos.filter((p) => !hasta || p.fecha <= hasta);
     let interesCli = 0;
     const movsInteres = [];
     if (mora && !cli.sinInteres) {
       for (const h of honorarios) {
-        const { meses, interes } = interesDe(h, mora);
+        // al cierre de `hasta` el saldo es lo facturado menos lo cobrado hasta esa fecha (no el saldo de hoy)
+        const saldoAl = hasta ? Math.max(0, redondear(h.monto - pagos.filter((p) => p.honorarioId === h.id).reduce((t, p) => t + p.monto, 0))) : h.saldo;
+        const { meses, interes } = hasta ? interesDe({ ...h, saldo: saldoAl }, mora, hasta.slice(0, 7)) : interesDe(h, mora);
         if (interes <= 0) continue;
-        itemsInteres.push({ cliente: cli.razonSocial, concepto: h.concepto, periodo: h.periodo, saldo: h.saldo, meses, interes });
+        itemsInteres.push({ cliente: cli.razonSocial, concepto: h.concepto, periodo: h.periodo, saldo: hasta ? saldoAl : h.saldo, meses, interes });
         interesCli += interes;
         // Una fila por cada mes de atraso, en la fecha en que se devenga: el interés queda sumado a la cuenta, mes a mes
         const porMes = redondear((h.saldo * mora.tasa) / 100);
@@ -48,7 +53,7 @@ async function cuentaCorriente(clientes, { desde = null, mora = null } = {}) {
         cliente: cli.razonSocial, fecha: `${h.periodo}-01`, orden: 0.5, debe: 0, haber: h.descuento, esDescuento: true,
         concepto: `Descuento${h.descuentoPorc && h.descuentoTipo !== 'monto' ? ` ${String(h.descuentoPorc).replace('.', ',')}%` : ''}${h.descuentoMotivo ? ` · ${h.descuentoMotivo}` : ''} · ${h.periodo}`,
       })),
-      ...pagoSnap.docs.map(aObjeto).map((p) => ({
+      ...pagos.map((p) => ({
         cliente: cli.razonSocial, fecha: p.fecha, orden: 1, debe: 0, haber: p.monto,
         concepto: `Pago (${MEDIOS[p.medio] || p.medio})${conceptoDe.has(p.honorarioId) ? ` · ${conceptoDe.get(p.honorarioId)}` : ''}${p.nota ? ` · ${p.nota}` : ''}`,
       })),

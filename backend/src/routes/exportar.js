@@ -86,23 +86,24 @@ router.get('/deudores.:formato', requiereDinero, async (req, res) => {
 
 // Cuenta corriente de un cliente en PDF (para mandársela por WhatsApp). ?desde=AAAA-MM-DD limita los movimientos.
 // Si el cliente paga por otros y no se pidió `individual`, la cuenta es conjunta: incluye a los clientes que paga (los que la persona puede ver).
-async function armarCuentaCorriente(req, desdeTexto, individual = false) {
+async function armarCuentaCorriente(req, desdeTexto, individual = false, hastaTexto = null) {
   const visibles = await clientesVisibles(req.usuario);
   const cliente = visibles.find((c) => c.id === req.params.clienteId);
   if (!cliente) return null;
   const desde = /^\d{4}-\d{2}-\d{2}$/.test(String(desdeTexto || '')) ? String(desdeTexto) : null;
+  const hasta = /^\d{4}-\d{2}-\d{2}$/.test(String(hastaTexto || '')) ? String(hastaTexto) : null;
   const pagados = individual ? [] : visibles.filter((c) => c.pagadorId === cliente.id).sort((a, b) => a.razonSocial.localeCompare(b.razonSocial, 'es'));
   const conjunta = pagados.length > 0;
   const incluidos = [cliente, ...pagados].map((c) => ({ id: c.id, razonSocial: c.razonSocial, sinInteres: Boolean(c.sinInteres) }));
   const [moraCfg, pago] = await Promise.all([mora.leer(), pagoDatos.leer()]);
-  const cc = await cuentaCorriente(conjunta ? incluidos : [incluidos[0]], { desde, mora: moraCfg });
-  const pdf = await cuentaPdf({ estudio: correo.estudio(), cliente, emitida: hoy(), desde, pago, conjunta, ...cc });
+  const cc = await cuentaCorriente(conjunta ? incluidos : [incluidos[0]], { desde, hasta, mora: moraCfg });
+  const pdf = await cuentaPdf({ estudio: correo.estudio(), cliente, emitida: hoy(), desde, hasta, pago, conjunta, ...cc });
   const nombre = cliente.razonSocial.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'cliente';
-  return { cliente, pdf, saldo: cc.saldoTotal, conjunta, incluidos, archivo: `cuenta-corriente${conjunta ? '-conjunta' : ''}-${nombre}-${hoy()}.pdf` };
+  return { cliente, hasta, pdf, saldo: cc.saldoTotal, conjunta, incluidos, archivo: `cuenta-corriente${conjunta ? '-conjunta' : ''}-${nombre}-${hasta || hoy()}.pdf` };
 }
 
 router.get('/cuenta-corriente/:clienteId.pdf', requiereDinero, async (req, res) => {
-  const cc = await armarCuentaCorriente(req, req.query.desde, req.query.individual === '1');
+  const cc = await armarCuentaCorriente(req, req.query.desde, req.query.individual === '1', req.query.hasta);
   if (!cc) return res.status(404).json({ error: 'Cliente no encontrado' });
   const { pdf, archivo } = cc;
   res.setHeader('Content-Type', 'application/pdf');
@@ -115,12 +116,12 @@ router.get('/cuenta-corriente/:clienteId.pdf', requiereDinero, async (req, res) 
 router.post('/cuenta-corriente/:clienteId/enviar', requiereDinero, async (req, res) => {
   const para = String(req.body.para || '').trim() || null;
   if (para && !z.string().email().safeParse(para).success) return res.status(400).json({ error: 'Datos inválidos', detalles: { para: ['El email no es válido'] } });
-  const cc = await armarCuentaCorriente(req, req.body.desde, req.body.individual === true);
+  const cc = await armarCuentaCorriente(req, req.body.desde, req.body.individual === true, req.body.hasta);
   if (!cc) return res.status(404).json({ error: 'Cliente no encontrado' });
   const destino = para || cc.cliente.email;
   if (!destino || !z.string().email().safeParse(destino).success) return res.status(400).json({ error: 'El cliente no tiene un email cargado. Cargalo en su ficha o indicá a qué dirección enviarlo.', sinEmail: true });
   if (!correo.configurado()) return res.status(503).json({ error: 'El correo no está configurado (faltan SMTP_USER y SMTP_PASS en el servidor).' });
-  const m = P.cuentaCorrienteMail({ cliente: cc.cliente.razonSocial, estudio: correo.estudio(), fecha: hoy(), saldo: cc.saldo, incluye: cc.conjunta ? cc.incluidos.map((c) => c.razonSocial) : null });
+  const m = P.cuentaCorrienteMail({ cliente: cc.cliente.razonSocial, estudio: correo.estudio(), fecha: cc.hasta || hoy(), saldo: cc.saldo, incluye: cc.conjunta ? cc.incluidos.map((c) => c.razonSocial) : null });
   const registro = { tipo: 'cuenta-corriente', to: destino, destino: cc.cliente.razonSocial, asunto: m.subject, fecha: hoy(), enviadoPor: req.usuario.id, creadoEn: new Date() };
   try {
     await correo.enviar({ to: destino, subject: m.subject, html: m.html, text: m.text, adjuntos: [{ filename: cc.archivo, content: cc.pdf, contentType: 'application/pdf' }] });
